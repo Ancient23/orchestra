@@ -1,0 +1,373 @@
+"""
+AI Music Orchestrator — Starter (Stage 1)
+==========================================
+
+Minimal but working AI control agent for hardware music gear.
+Stage 1 target: Mac + Akai Force + Sequential Pro 3 + K-Board Pro 4.
+
+Run modes:
+    python orchestrator.py list-ports      # show available MIDI devices
+    python orchestrator.py random          # random clip launches (no AI)
+    python orchestrator.py ai              # Claude-driven decisions
+
+Setup:
+    pip install anthropic mido python-rtmidi typer
+    export ANTHROPIC_API_KEY=sk-ant-...
+
+On the Force, MIDI Learn must map clip slots to Note On messages on
+channel 16 (0-indexed: 15), starting at note 36 = (track 0, scene 0),
+incrementing by 1 across scenes, by 8 across tracks. Track stops
+mapped to notes 100-107.
+"""
+
+import asyncio
+import json
+import os
+import random
+import time
+from dataclasses import dataclass, field, asdict
+
+import mido
+import typer
+from anthropic import AsyncAnthropic
+
+app = typer.Typer(no_args_is_help=True)
+
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+MODEL = "claude-opus-4-7"
+DECISION_INTERVAL_BARS = 8
+DEFAULT_BPM = 124.0
+
+FORCE_PORT_HINT = "Force"  # substring match on MIDI port name
+FORCE_CONTROL_CH = 15  # 0-indexed: MIDI channel 16
+FORCE_CLIP_BASE_NOTE = 36  # note 36 = (track 0, scene 0)
+FORCE_STOP_BASE_NOTE = 100  # note 100 = stop track 0
+
+
+# ---------------------------------------------------------------------------
+# Bar clock (manual; swap to aalink for Ableton Link sync at Stage 2)
+# ---------------------------------------------------------------------------
+
+
+class BarClock:
+    """Simple monotonic bar clock. Beats per bar fixed at 4."""
+
+    def __init__(self, bpm: float = DEFAULT_BPM, beats_per_bar: int = 4):
+        self.bpm = bpm
+        self.beats_per_bar = beats_per_bar
+        self._start = time.monotonic()
+
+    @property
+    def beat(self) -> float:
+        return (time.monotonic() - self._start) * (self.bpm / 60)
+
+    @property
+    def bar(self) -> float:
+        return self.beat / self.beats_per_bar
+
+    async def sync(self, quantum_bars: int = 1) -> None:
+        """Sleep until the next quantum_bars boundary."""
+        current = self.bar
+        target = (int(current / quantum_bars) + 1) * quantum_bars
+        seconds = (target - current) * self.beats_per_bar * (60 / self.bpm)
+        await asyncio.sleep(seconds)
+
+
+# ---------------------------------------------------------------------------
+# MIDI helpers
+# ---------------------------------------------------------------------------
+
+
+def find_port(hint: str, output: bool = True) -> str:
+    names = mido.get_output_names() if output else mido.get_input_names()
+    for name in names:
+        if hint.lower() in name.lower():
+            return name
+    direction = "output" if output else "input"
+    raise RuntimeError(
+        f"No MIDI {direction} port matching '{hint}'.\nAvailable: {names}"
+    )
+
+
+class ForceController:
+    def __init__(self, port_name: str):
+        self.port = mido.open_output(port_name)
+        print(f"Force connected via: {port_name}")
+
+    def launch_clip(self, track: int, scene: int) -> None:
+        if not (0 <= track < 8 and 0 <= scene < 8):
+            raise ValueError(f"Clip ({track}, {scene}) out of range")
+        note = FORCE_CLIP_BASE_NOTE + 8 * track + scene
+        self.port.send(
+            mido.Message("note_on", channel=FORCE_CONTROL_CH, note=note, velocity=127)
+        )
+        print(f"  → Force clip ({track}, {scene})  [note {note}]")
+
+    def stop_track(self, track: int) -> None:
+        if not 0 <= track < 8:
+            raise ValueError(f"Track {track} out of range")
+        note = FORCE_STOP_BASE_NOTE + track
+        self.port.send(
+            mido.Message("note_on", channel=FORCE_CONTROL_CH, note=note, velocity=127)
+        )
+        print(f"  → Force stop track {track}")
+
+    def send_cc(self, control: int, value: int) -> None:
+        self.port.send(
+            mido.Message(
+                "control_change", channel=FORCE_CONTROL_CH, control=control, value=value
+            )
+        )
+        print(f"  → Force CC{control} = {value}")
+
+    def close(self) -> None:
+        self.port.close()
+
+
+# ---------------------------------------------------------------------------
+# Session state — what the AI sees each cycle
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class SessionState:
+    bpm: float
+    bar: int
+    bars_since_change: int
+    section: str = "intro"
+    energy: str = "low"
+    active_clips: list = field(default_factory=list)
+    last_actions: list = field(default_factory=list)
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Claude tools — the AI's action vocabulary
+# ---------------------------------------------------------------------------
+
+TOOLS = [
+    {
+        "name": "launch_force_clip",
+        "description": (
+            "Fire a clip on the Akai Force at (track, scene). "
+            "The Force has 8 tracks × 8 scenes. By convention: "
+            "tracks 0-3 = rhythm/percussion, 4-5 = bass/melodic, 6-7 = chords/leads. "
+            "Within each track, scenes 0-1 are sparse, 2-3 medium, 4-5 full, 6-7 climactic."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "track": {"type": "integer", "minimum": 0, "maximum": 7},
+                "scene": {"type": "integer", "minimum": 0, "maximum": 7},
+            },
+            "required": ["track", "scene"],
+        },
+    },
+    {
+        "name": "stop_force_track",
+        "description": "Stop a track on the Force. Use this to drop elements out of the mix — silence is a tool.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "track": {"type": "integer", "minimum": 0, "maximum": 7},
+            },
+            "required": ["track"],
+        },
+    },
+    {
+        "name": "set_section",
+        "description": (
+            "Mark the current musical section and energy. Helps maintain coherent arrangement. "
+            "Sections progress naturally: intro → verse → build → drop → verse → build → drop → breakdown → outro."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "section": {
+                    "type": "string",
+                    "enum": ["intro", "verse", "build", "drop", "breakdown", "outro"],
+                },
+                "energy": {
+                    "type": "string",
+                    "enum": ["low", "medium", "high"],
+                },
+            },
+            "required": ["section", "energy"],
+        },
+    },
+]
+
+
+SYSTEM_PROMPT = """You are an electronic music orchestrator controlling an Akai Force live arrangement matrix.
+
+You're playing a continuous live set. Every 8 bars, you make decisions about what should change.
+
+Your toolkit is the Force's 8x8 clip matrix plus track stops and section labels. The user has loaded clips into the matrix following this convention:
+- Tracks 0-3: rhythm/percussion (kicks, hats, claps, perc loops)
+- Tracks 4-5: bass and melodic content
+- Tracks 6-7: chords, pads, leads
+
+Within each track, scene rows progress in energy: 0-1 sparse, 2-3 medium, 4-5 full, 6-7 climactic.
+
+Make musical, restrained decisions. Don't fire 8 things at once. Build energy gradually. A good DJ set spends 4-8 bars in each state before changing. Use stops as much as launches — silence is a tool. Always announce your section and current energy level via set_section so the next decision has context.
+
+Respond with 1-3 tool calls per decision cycle. Brief reasoning is welcome but the actions are what matters."""
+
+
+# ---------------------------------------------------------------------------
+# Agent
+# ---------------------------------------------------------------------------
+
+
+class MusicAgent:
+    def __init__(self):
+        self.client = AsyncAnthropic()
+
+    async def decide(self, state: SessionState) -> list[dict]:
+        message = await self.client.messages.create(
+            model=MODEL,
+            max_tokens=1024,
+            system=SYSTEM_PROMPT,
+            tools=TOOLS,
+            messages=[
+                {
+                    "role": "user",
+                    "content": (
+                        f"Current session state:\n```json\n{state.to_json()}\n```\n\n"
+                        "Make your next decision. Respond with 1-3 tool calls."
+                    ),
+                }
+            ],
+        )
+
+        actions = []
+        for block in message.content:
+            if block.type == "tool_use":
+                actions.append({"tool": block.name, "input": block.input})
+        return actions
+
+
+# ---------------------------------------------------------------------------
+# Action executor
+# ---------------------------------------------------------------------------
+
+
+def execute_action(action: dict, force: ForceController, state: SessionState) -> None:
+    tool = action["tool"]
+    inp = action["input"]
+
+    if tool == "launch_force_clip":
+        force.launch_clip(inp["track"], inp["scene"])
+        state.active_clips = [c for c in state.active_clips if c[0] != inp["track"]]
+        state.active_clips.append([inp["track"], inp["scene"]])
+
+    elif tool == "stop_force_track":
+        force.stop_track(inp["track"])
+        state.active_clips = [c for c in state.active_clips if c[0] != inp["track"]]
+
+    elif tool == "set_section":
+        state.section = inp["section"]
+        state.energy = inp["energy"]
+        print(f"  → section={inp['section']} energy={inp['energy']}")
+
+    state.last_actions.append({"tool": tool, "input": inp})
+    state.last_actions = state.last_actions[-5:]
+
+
+# ---------------------------------------------------------------------------
+# Loops
+# ---------------------------------------------------------------------------
+
+
+async def loop_random(force: ForceController, clock: BarClock) -> None:
+    """Hello-world: random rhythm-track clip launches every 4 bars."""
+    print(f"Random mode @ {clock.bpm} BPM. Ctrl-C to stop.")
+    while True:
+        await clock.sync(quantum_bars=4)
+        force.launch_clip(track=random.randint(0, 3), scene=random.randint(0, 7))
+
+
+async def loop_ai(force: ForceController, clock: BarClock, agent: MusicAgent) -> None:
+    """Claude-driven decisions every DECISION_INTERVAL_BARS bars."""
+    state = SessionState(bpm=clock.bpm, bar=0, bars_since_change=0)
+    print(
+        f"AI mode @ {clock.bpm} BPM, decisions every {DECISION_INTERVAL_BARS} bars. Ctrl-C to stop."
+    )
+
+    while True:
+        await clock.sync(quantum_bars=DECISION_INTERVAL_BARS)
+        state.bar = int(clock.bar)
+        state.bars_since_change += DECISION_INTERVAL_BARS
+
+        print(
+            f"\n--- bar {state.bar} | section={state.section} energy={state.energy} ---"
+        )
+
+        try:
+            actions = await agent.decide(state)
+        except Exception as e:
+            print(f"  ⚠ Agent error: {e}")
+            continue
+
+        for action in actions:
+            execute_action(action, force, state)
+
+        if actions:
+            state.bars_since_change = 0
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+@app.command(name="list-ports")
+def cmd_list_ports():
+    """Print available MIDI ports."""
+    print("MIDI Output ports:")
+    for name in mido.get_output_names():
+        print(f"  - {name}")
+    print("\nMIDI Input ports:")
+    for name in mido.get_input_names():
+        print(f"  - {name}")
+
+
+@app.command(name="random")
+def cmd_random(bpm: float = DEFAULT_BPM):
+    """Run the random-picker hello-world loop."""
+    force = ForceController(find_port(FORCE_PORT_HINT, output=True))
+    clock = BarClock(bpm=bpm)
+    try:
+        asyncio.run(loop_random(force, clock))
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        force.close()
+
+
+@app.command(name="ai")
+def cmd_ai(bpm: float = DEFAULT_BPM):
+    """Run the Claude-driven orchestrator."""
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        print("Error: set ANTHROPIC_API_KEY in your environment.")
+        raise typer.Exit(1)
+
+    force = ForceController(find_port(FORCE_PORT_HINT, output=True))
+    clock = BarClock(bpm=bpm)
+    agent = MusicAgent()
+    try:
+        asyncio.run(loop_ai(force, clock, agent))
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        force.close()
+
+
+if __name__ == "__main__":
+    app()

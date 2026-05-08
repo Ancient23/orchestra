@@ -57,7 +57,7 @@ This is the most important live decision and it shapes everything downstream. Bo
 - Each 8-bar cycle triggers a Claude Agent SDK session.
 - Inside the cycle: Claude can read files (setlist, song structure), query state via tools, reason in steps, plan ahead, then emit actions.
 - Higher latency budget per cycle (~3–10s) — still fits a 15s window at 124 BPM.
-- Can ride on Claude.ai subscription OAuth (no per-call API billing, but coupled to subscription rate limits).
+- Same `ANTHROPIC_API_KEY` auth as function shape. Claude.ai subscription OAuth is **not** available for Agent SDK products — that path is reserved for Claude Code itself. Per Anthropic's partner docs, products built on the Agent SDK "may not offer claude.ai login." Agent shape therefore costs more API credits per cycle than function shape (multi-turn reasoning + subagent spawns), not free-from-subscription. Budget accordingly.
 - Less predictable per cycle, capable of richer behavior.
 
 **Triggers for switching to agent shape:**
@@ -68,24 +68,49 @@ This is the most important live decision and it shapes everything downstream. Bo
 
 **Default**: function shape until at least one trigger hits. The Agent SDK adds ceremony when the loop is single-shot. Don't pre-build the agent shape; re-evaluate the fork at Stage 2 with concrete need.
 
+## Software organization: three parallel tracks
+
+The 5-stage *hardware* roadmap maps to **3 parallel software tracks** for implementation. Tracks are picked by protocol and abstraction level, not by gear count:
+
+- **Track A — `tracks/studio/`** — Stages 1+2+3 (Force, MPC, Sequentials, Volcas). Shared MIDI orchestration core, function shape, fast cycles. Stages 1–3 share enough core code to develop together.
+- **Track B — `tracks/sequencer/`** — Stage 4 (Toraiz Squid). AI thinks in *patterns*, not notes. SysEx pattern dumps. Likely agent shape. Fully separable from Track A.
+- **Track C — `tracks/dj/`** — Stage 5 (CDJs, DJM-A9, DJS-1000). Pro DJ Link / Ethernet protocol. Event-driven, not bar-locked. Fully separable.
+
+A shared `core/` package holds the bar clock, `SessionState`, `MusicAgent`, tool primitives, and the LLM provider abstraction. Build `core/` first, then spawn parallel track work — otherwise three subagents will write three slightly-different `BarClock`s.
+
+Software prototyping does not require physical wiring. Squid SysEx can be written to a file and validated; Pro DJ Link has a packet replayer. Tracks B and C can be prototyped in parallel with Track A.
+
+## Dev-time vs runtime orchestration
+
+Two systems share a coordinator-and-workers pattern but **not source code**:
+
+- **Dev-time orchestration: use Claude Code as-is.** Opus 4.7 drives the work, spawns subagents in worktrees for parallel builds. No separate "dev orchestrator" Python program — Claude Code already provides Task tool, worktree isolation, git integration.
+- **Music orchestration runtime: a separate Python program built on Claude Agent SDK.** Same coordinator+worker pattern, but with hardware I/O (MIDI/CV/SysEx), bar-locked deadlines, fallback paths.
+
+The reuse is in **design vocabulary**, not source. Both systems speak coordinator/worker/tool/state primitives, named consistently across docs and code. A dev agent reading runtime code recognizes the structure; a runtime debugger uses the same words a dev agent uses.
+
 ## Roadmap
 
 Five hardware stages, each tied to software changes. Full detail in `software-stack-and-starter.md`.
 
-| Stage | Hardware adds | Software adds |
-|---|---|---|
-| 1 | Force, Pro 3, K-Board | Single-file orchestrator, function shape, 3 tools |
-| 2 | MPC, Pro 2, Prophet-6, Mackie, mioXM | Module split, aalink, more tools, voice assignment |
-| 3 | 9 Volcas, SQ-1 | `play_volca` tool, texture-palette concept |
-| 4 | Toraiz Squid | SysEx pattern writes, AI thinks in patterns not notes |
-| 5 | CDJs, DJM-A9, DJS-1000 | Pro DJ Link listener, DJ tools, full live rig |
+| Stage | Track | Hardware adds | Software adds |
+|---|---|---|---|
+| 1 | A — studio | Force, Pro 3, K-Board | Single-file orchestrator, function shape, 3 tools |
+| 2 | A — studio | MPC, Pro 2, Prophet-6, Mackie, mioXM | Module split, `aalink`, more tools, voice assignment |
+| 3 | A — studio | 9 Volcas, SQ-1 | `play_volca` tool, texture-palette concept |
+| 4 | B — sequencer | Toraiz Squid | SysEx pattern writes, AI thinks in patterns not notes |
+| 5 | C — dj | CDJs, DJM-A9, DJS-1000 | Pro DJ Link listener, DJ tools, full live rig |
 
 ## Open questions
 
 - **K-Board input modes at Stage 1.** Software-stack doc names three (performance, listening, conductor) but Stage 1 starter doesn't implement any of them. Decide which to build first and when.
 - **How to evaluate "musically sensible."** Right now it's vibes. Do I need a concrete eval — recorded sessions, A/B listening, anything quantifiable? Probably not at Stage 1, flag for Stage 2.
-- **Failure modes during a live set.** API call times out mid-set: currently the loop skips one cycle and continues. Good enough, or do I want a fallback (random mode? cached prior decision? local LLM at Stage 5)?
+- **Failure modes during a live set.** API call times out mid-set: currently the loop skips one cycle and continues. Good enough, or do I want a fallback (random mode? cached prior decision? local LLM)? Provider abstraction makes the local-LLM fallback more tractable.
 - **Persistence between sessions.** Should the orchestrator remember what it did last set, what worked, what didn't? Out of scope at Stage 1; revisit if interesting.
+- **Provider streaming.** Should `Provider.decide()` support streaming Claude responses (matters for agent shape, Track B), or just request → action list (Track A)? Decide at `core/` design.
+- **Worktree branching strategy.** Track worktrees off `main` directly, or off a `refactor/core` branch merged once `core/` stabilizes? Latter is safer, slower.
+- **UI scope for v0.** Performance dashboard only, or include dev-orchestrator UI (live agent monitoring, worktree diffs)? Performance UI is on the critical path; dev UI is bonus.
+- **Local model commitment.** MLX on Mac Studio actively planned, or aspirational? Gates how much `core/llm/mlx.py` to implement now.
 
 ## Cross-doc dependencies
 

@@ -87,6 +87,55 @@ Pro 3 audio L/R    ── 1/4" TRS ──> Force Inputs 1/2  (for sampling Pro 3
 Force Master Out   ── 1/4" TRS ──> Studio monitors
 ```
 
+#### Diagram legend
+
+Edge styles used in the Mermaid diagrams below:
+
+- `-->|USB-MIDI|` solid arrow — USB MIDI bus (data + bus power)
+- `-.->|CV/Gate|` dotted arrow — analog 3.5mm TS control voltage
+- `==>|audio|` thick arrow — analog audio signal (1/4" TRS)
+
+```mermaid
+flowchart LR
+    subgraph Mac[Mac Mini]
+        Orchestrator[orchestrator.py]
+    end
+
+    Hub[Powered USB hub]
+
+    subgraph Force[Akai Force]
+        ForceUSB[USB-B]
+        ForceCV[CV/Gate Outs 1-4]
+        ForceIn[Inputs 1/2]
+        ForceMaster[Master Out]
+    end
+
+    subgraph Pro3[Sequential Pro 3]
+        Pro3USB[USB-B]
+        Pro3CV[CV Ins 1-4]
+        Pro3Audio[Audio L/R]
+    end
+
+    subgraph KBoard[K-Board Pro 4]
+        KBUSB[USB]
+    end
+
+    Monitors[Studio monitors]
+
+    Orchestrator -->|USB-MIDI| Hub
+    Hub -->|USB-MIDI| ForceUSB
+    Hub -->|USB-MIDI| Pro3USB
+    Hub -->|USB-MIDI| KBUSB
+
+    ForceCV -.->|CV/Gate pitch| Pro3CV
+    ForceCV -.->|CV/Gate gate| Pro3CV
+    ForceCV -.->|CV/Gate cutoff| Pro3CV
+    ForceCV -.->|CV/Gate free| Pro3CV
+
+    Pro3Audio ==>|audio L/R| ForceIn
+    ForceMaster ==>|audio L/R| Monitors
+```
+
 ### Setup steps
 
 1. **Power up gear before connecting USB.** Mac last.
@@ -95,6 +144,57 @@ Force Master Out   ── 1/4" TRS ──> Studio monitors
 4. **Force MIDI map for clip launching.** Edit → MIDI Learn. Pick a control channel (e.g. Ch 16). Map Note 36 to clip slot (track 0, scene 0), Note 37 to (0, 1), etc. So Note `36 + 8*track + scene` addresses any (track, scene). The orchestrator uses this convention.
 5. **K-Board Pro 4** appears as a class-compliant USB MIDI device. No driver needed. Verify with `mido.get_input_names()`.
 6. **Hello world.** Run the starter orchestrator (see software guide). With the random-picker mode, it should fire clips on the bar. Then enable Claude-driven mode and confirm decisions arrive every 4–8 bars.
+
+### Validation test
+
+Run these in order with all gear powered on and connected. Each step has a clear pass/fail outcome — don't move on until the previous one passes.
+
+1. **Port enumeration.** From the repo root, run:
+
+   ```bash
+   uv run python orchestrator.py list-ports
+   ```
+
+   **Expected output:** at least one MIDI output line containing `Force` (e.g. `Akai Force` or `Force Public`) and at least one MIDI input line containing `K-Board` (e.g. `K-Board Pro 4`). The Pro 3 should also appear as both an input and an output.
+   **Fail mode:** missing names → check the powered hub has bus power, replug USB cables, re-run with the hub-bypassed (Mac direct → device) to isolate.
+
+2. **K-Board emits MIDI.** Confirm the K-Board enumerates *and* sends note data:
+
+   ```bash
+   uv run python -c "import mido; \
+   port_name = next(n for n in mido.get_input_names() if 'K-Board' in n); \
+   print('opening', port_name); \
+   inp = mido.open_input(port_name); \
+   [print(msg) for msg in inp]"
+   ```
+
+   Press a key on the K-Board.
+   **Expected:** `note_on` and `note_off` messages stream to stdout, with sensible note numbers (60 = middle C area) and non-zero velocity.
+   **Fail mode:** port opens but no messages → K-Board may be in a non-MIDI mode; check its mode switch / KMI editor.
+
+3. **Pro 3 CV calibration (pitch tracking).** With the Force CV track playing a single sustained C3 out CV/Gate Out 1 → Pro 3 CV In 1:
+   - On the Pro 3 front panel, tune the oscillator with no CV applied so it plays middle C (C4) into the Force inputs.
+   - Engage CV In 1 routing to oscillator pitch (Globals → CV In/Out Scaling).
+   - Trigger the held C3 note from Force; the Pro 3 should now sound at C4 (or whatever your offset).
+   - Move the Force note up one octave; the Pro 3 should track up exactly one octave (1.000 V/oct after scaling).
+   **Pass:** octave intervals from Force produce octaves on the Pro 3, audible on the monitors.
+   **Fail:** pitch drifts off — adjust Pro 3 CV In 1 scaling in Globals until octaves track.
+
+4. **Random-mode end-to-end.** Run:
+
+   ```bash
+   uv run python orchestrator.py random
+   ```
+
+   **Expected:**
+   - Console prints clip-fire decisions on bar boundaries (look at timestamps; deltas should match the bar length at the configured tempo).
+   - On the Force, the clip-launch pad LEDs light up matching the (track, scene) coordinates the orchestrator logs. Map check: a logged fire of `(track=0, scene=0)` should light the top-left clip pad (Note 36); `(track=1, scene=0)` lights the pad immediately to the right (Note 44 with the `36 + 8*track + scene` convention).
+   - Audio reaches the studio monitors via the Force Master Out.
+   **Fail modes:** wrong pads light → MIDI map drift; redo Edit → MIDI Learn. No audio → check Force Master Out level and monitor input.
+
+5. **Soak test.** Leave `random` mode running for 30+ minutes. Verify clip fires keep landing on bar boundaries (no timing drift), audio stays clean, and no Python tracebacks appear. The Stage 1 success criterion in the PRD is a 30-minute session without crashing or drift.
+
+> **Note on K-Board.** Step 2 confirms the K-Board enumerates and emits MIDI to the Mac, but Stage 1 `orchestrator.py` does not yet *read* K-Board input — listening modes (performance / listening / conductor) are an open question (see PRD). Once K-Board input is wired into the orchestrator, add a step here that plays a chord on the K-Board and verifies the orchestrator's session-state log captures it.
 
 ### Why this is the right starting stage
 
@@ -145,6 +245,10 @@ Mackie USB-C    ──> Mac (multi-track recording / playback)
 ### What this configuration adds
 
 The AI can now orchestrate multiple voices: "Force handles arrangement, Pro 3 plays the bassline, Prophet-6 holds the chord pad, MPC drops the breakbeat at bar 17." Full electronic music palette before you even touch the DJ side.
+
+### Validation test
+
+TBD — added when this stage's hardware comes online.
 
 ---
 
@@ -205,6 +309,10 @@ Pick A if your mioXM has the ports (mio10 has 10 outs, plenty); B if you're shor
 3. **Test the sync chain end-to-end**: SQ-1 generates clock from Mac → first Volca pulses → confirm last Volca in chain stays locked.
 4. **Volca-specific quirks worth knowing**: Volca Sample doesn't respond to MIDI velocity for some parameters. Volca Beats expects MIDI notes 36–47 for individual drums. Volca FM listens to NRPN for parameter automation. Document these in the orchestrator's tool descriptions.
 
+### Validation test
+
+TBD — added when this stage's hardware comes online.
+
 ---
 
 ## Stage 4 — Sequencer extension (Toraiz Squid)
@@ -234,6 +342,10 @@ Squid Ethernet (LINK) ──> reserved for Stage 5's Pro DJ Link switch
 ### Why Squid earns its keep
 
 Without Squid, the Mac has to be on the critical path for every MIDI note → audible jitter risk if anything else slows down Python (GC, Claude API latency spike, etc.). With Squid, the Mac writes patterns at *its* leisure (every 4–8 bars) and Squid plays them with hardware-tight timing. Single most important reliability improvement to the whole system.
+
+### Validation test
+
+TBD — added when this stage's hardware comes online.
 
 ---
 
@@ -287,6 +399,10 @@ Audio into DJM-A9:
 | Mackie | Stereo Ch 2 | MPC Live 2 |
 | Mackie | Stereo Ch 3 | Prophet-6 |
 | Mackie | Stereo Ch 4 | Volca submix (3× Volca Mix → 402VLZ4 → here) |
+
+### Validation test
+
+TBD — added when this stage's hardware comes online.
 
 ---
 

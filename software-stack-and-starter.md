@@ -77,35 +77,86 @@ Three logical components, all in one process:
 
 ---
 
+## Three software tracks
+
+The 5-stage hardware roadmap maps to 3 parallel software tracks. Tracks are picked by protocol and abstraction level, not by gear count.
+
+| Track | Package | Stages | Protocol / abstraction | Latency budget |
+|---|---|---|---|---|
+| A — studio | `tracks/studio/` | 1, 2, 3 | MIDI clip/note triggers, function shape | <800ms decision cycle |
+| B — sequencer | `tracks/sequencer/` | 4 | SysEx pattern dumps, AI thinks in patterns | seconds (offline pattern generation) |
+| C — dj | `tracks/dj/` | 5 | Pro DJ Link / Ethernet, event-driven | <50ms reaction to Pro DJ Link events |
+
+**Why this split:**
+
+- **Track A** stages share a MIDI orchestration core (clock, ports, clip/note tools). Best built together.
+- **Track B**'s abstraction is fundamentally different: AI composes 16-step patterns, not single clips. Mac stops being on the timing-critical path. Worth prototyping standalone to validate that pattern-level Claude decisions are *better* than clip-level ones.
+- **Track C**'s protocol is different (no MIDI), its inputs are different (CDJ events, not the bar clock), and its musical role is different (reactive co-pilot, not autonomous composer). Could ship as a standalone "AI DJ co-pilot" product.
+
+**Software prototyping does not require physical wiring.** Squid SysEx can be validated against a file dump; Pro DJ Link has packet replayers. All three tracks can be developed in parallel once `core/` exists.
+
+---
+
+## Provider abstraction (LLM)
+
+`core/llm/` exposes a `Provider` interface so multiple LLMs can serve different tools.
+
+- **Claude API (default)** — macro decisions every 8 bars. Cloud Opus has the musical taste edge.
+- **Local MLX (Mac Studio)** — pattern generation (Track B Squid), audio analysis (Track C spectral features), API-down fallback for live sets.
+
+Per-tool routing: `tools/launch_clip → claude`, `tools/generate_pattern → mlx`. New tools declare their provider; nothing hardcodes `AsyncAnthropic`.
+
+Live sets must work without internet. The provider abstraction enables a graceful degrade — if the Claude API errors out mid-set, the runtime falls back to local inference and the show goes on.
+
+---
+
+## Dev-time vs runtime orchestration
+
+Two systems share a coordinator-and-workers pattern but **not source code**:
+
+- **Dev-time orchestration: Claude Code as-is.** Opus 4.7 drives, spawns subagents in worktrees. No separate Python "dev orchestrator" — Claude Code already provides everything (Task tool, worktree isolation, git integration).
+- **Music runtime: a Python program built on Claude Agent SDK.** Same coordinator+worker pattern, but with hardware I/O, bar-locked deadlines, shared `SessionState`, and graceful API-failure paths.
+
+The reuse is in **design vocabulary**, not source. Both systems speak coordinator/worker/tool/state primitives, named consistently. A dev agent reading runtime code recognizes the structure immediately.
+
+---
+
 ## Project layout
 
-For Stage 1, single file is fine:
+For Stage 1, the existing single file remains the entry point:
 
 ```
-ai-music-rig/
+orchestra/
 ├── pyproject.toml
-├── orchestrator.py
+├── orchestrator.py    # legacy single-file (Stage 1 reference)
 └── README.md
 ```
 
-When you outgrow it (probably around Stage 3), split:
+The target shape (introduced as Track A grows past Stage 1) is a monorepo with a shared `core/` package and parallel track packages:
 
 ```
-orchestrator/
-├── __main__.py        # CLI entry
-├── clock.py           # BarClock, aalink integration
-├── state.py           # SessionState
-├── devices/
-│   ├── force.py       # Force MIDI controller
-│   ├── mpc.py
-│   ├── volca.py
-│   ├── prodj.py       # Pro DJ Link reader
-│   └── ...
-├── agent.py           # Claude API loop
-└── tools.py           # Tool definitions, organized by device
+orchestra/
+├── core/                       # shared (build first, freeze API early)
+│   ├── clock.py                # BarClock + aalink
+│   ├── state.py                # SessionState + extension protocol
+│   ├── agent.py                # MusicAgent base + tool dispatch
+│   ├── tools.py                # Tool / ToolGroup abstractions
+│   ├── midi.py                 # port discovery, mido helpers
+│   └── llm/                    # provider abstraction
+│       ├── base.py             # Provider interface (decide() → actions)
+│       ├── claude.py           # Claude API (default)
+│       └── mlx.py              # Local MLX on Mac Studio (optional)
+├── tracks/
+│   ├── studio/                 # Track A: Stages 1–3 (Force, MPC, synths, Volcas)
+│   ├── sequencer/              # Track B: Stage 4 (Toraiz Squid pattern thinking)
+│   └── dj/                     # Track C: Stage 5 (Pro DJ Link)
+├── apps/
+│   ├── runtime/                # integrated runtime (combines tracks)
+│   └── ui/                     # web UI (FastAPI + lightweight frontend)
+└── orchestrator.py             # legacy Stage 1 single-file (kept working)
 ```
 
-But not yet. KISS first.
+`orchestrator.py` stays runnable throughout — it's the canonical Stage 1 reference and the regression check for `core/` extracts.
 
 ---
 
@@ -200,12 +251,13 @@ DGX Spark's 128GB unified memory means you can run all three simultaneously. But
 | Question | Answer | When |
 |---|---|---|
 | Build code now or wait for hardware? | Build now. | Stage 1 only needs 3 devices. |
-| CLI or web UI? | CLI first. | Web UI when state visualization actually matters in performance. |
-| Direct Anthropic SDK or framework? | Direct SDK. | Always. Frameworks add ceremony, not value, here. |
+| CLI or web UI? | CLI first; web UI from `core/` extract onward. | Web UI is FastAPI + lightweight frontend; serves laptop + iPad-on-stage. |
+| Direct Anthropic SDK or framework? | Direct SDK at Stage 1; **Claude Agent SDK** for the music runtime. | Agent SDK gives coordinator/subagent/tool primitives that mirror Claude Code's pattern. |
 | Manual clock or Ableton Link? | Manual for Stage 1, Link from Stage 2. | When you have ≥2 sync-capable devices. |
-| Cloud Claude or local LLM? | Cloud Claude. | Local models earn their keep at Stages 4–5 for *specific* tasks (patterns, audio analysis). |
+| Cloud Claude or local LLM? | Provider abstraction; default Claude, local optional. | Local for low-latency micro tasks (Track B patterns, Track C audio) and live-set fallback. |
 | Ableton Live in the loop? | No. | Pure hardware orchestration is the cleaner architecture. |
-| Claude Code as the runtime? | No — use it to *build* this. | The runtime is a Python program calling the API directly. |
+| Claude Code as the runtime? | No — Claude Code orchestrates *dev work*; runtime is a Python program. | Dev orchestration uses Claude Code's Task + worktree primitives directly. |
+| Serial 5 stages or parallel 3 tracks? | 3 tracks (studio / sequencer / dj). | Tracks B and C are protocol-different and prototypable independently. |
 
 ---
 

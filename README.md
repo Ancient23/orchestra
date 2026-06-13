@@ -5,9 +5,9 @@ AI music orchestrator that drives hardware DJ/synth gear via MIDI and CV. Claude
 ## Run
 
 ```bash
-uv run python orchestrator.py list-ports   # show available MIDI devices
-uv run python orchestrator.py random       # random clip launches (no AI)
-uv run python orchestrator.py ai           # Claude-driven decisions
+uv run python -m orchestrator list-ports   # show available MIDI devices
+uv run python -m orchestrator random       # random clip launches (no AI)
+uv run python -m orchestrator ai           # Claude-driven decisions
 ```
 
 ## Setup
@@ -35,7 +35,7 @@ Track convention used by the system prompt:
 
 Within each track, scenes 0–1 are sparse, 2–3 medium, 4–5 full, 6–7 climactic.
 
-If the Force shows up under a name that doesn't contain "Force", edit `FORCE_PORT_HINT` at the top of `orchestrator.py` (substring match, case-insensitive).
+If the Force shows up under a name that doesn't contain "Force", set `ORCH_FORCE_PORT_HINT` in the environment (or edit `FORCE_PORT_HINT` in `orchestrator/config.py`; substring match, case-insensitive).
 
 ## Hardware wiring
 

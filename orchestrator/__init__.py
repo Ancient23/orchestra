@@ -1,0 +1,105 @@
+"""AI Music Orchestrator — Stage 1.
+
+Minimal but working AI control agent for hardware music gear.
+Stage 1 target: Mac + Akai Force + Sequential Pro 3 + K-Board Pro 4.
+
+This package was split out of the original single-file `orchestrator.py` (B20).
+The split is purely structural — behaviour is identical. The package keeps a
+flat public API: the symbols below are re-exported here so callers and tests can
+`from orchestrator import ...` exactly as before, while the implementation lives
+in focused submodules (`config`, `midi`, `clock`, `state`, `tools`, `agent`,
+`devices/{force,pro3,kboard}`, and the `__main__` CLI).
+
+Run modes:
+    python -m orchestrator list-ports      # show available MIDI devices
+    python -m orchestrator random          # random clip launches (no AI)
+    python -m orchestrator ai              # Claude-driven decisions
+"""
+
+from .agent import MusicAgent, execute_action, loop_ai, loop_random
+from .clock import BarClock
+from .config import (
+    DECISION_INTERVAL_BARS,
+    DEFAULT_BPM,
+    FORCE_CLIP_BASE_NOTE,
+    FORCE_CONTROL_CH,
+    FORCE_PORT_HINT,
+    FORCE_STOP_BASE_NOTE,
+    KBOARD_INPUT_WINDOW,
+    KBOARD_MODE,
+    KBOARD_MODES,
+    KBOARD_PORT_HINT,
+    MODEL,
+    PERFORMANCE_TARGET,
+    PERFORMANCE_TARGETS,
+    PRO3_CC,
+    PRO3_CHANNEL,
+    PRO3_PORT_HINT,
+    Config,
+)
+from .devices.force import ForceController
+from .devices.kboard import KBoardListener, describe_chord, note_name
+from .devices.pro3 import Pro3Controller
+from .main import app, cmd_ai, cmd_list_ports, cmd_random
+from .midi import (
+    FakeMidiBackend,
+    FakeMidiInputBackend,
+    MidiBackend,
+    MidiInputBackend,
+    MidoBackend,
+    MidoInputBackend,
+    find_port,
+)
+from .state import SessionState
+from .tools import SYSTEM_PROMPT, TOOLS
+
+__all__ = [
+    # config
+    "MODEL",
+    "DECISION_INTERVAL_BARS",
+    "DEFAULT_BPM",
+    "FORCE_PORT_HINT",
+    "FORCE_CONTROL_CH",
+    "FORCE_CLIP_BASE_NOTE",
+    "FORCE_STOP_BASE_NOTE",
+    "PRO3_PORT_HINT",
+    "PRO3_CHANNEL",
+    "PRO3_CC",
+    "KBOARD_PORT_HINT",
+    "KBOARD_INPUT_WINDOW",
+    "KBOARD_MODE",
+    "KBOARD_MODES",
+    "PERFORMANCE_TARGET",
+    "PERFORMANCE_TARGETS",
+    "Config",
+    # midi
+    "find_port",
+    "MidiBackend",
+    "MidoBackend",
+    "FakeMidiBackend",
+    "MidiInputBackend",
+    "MidoInputBackend",
+    "FakeMidiInputBackend",
+    # clock / state
+    "BarClock",
+    "SessionState",
+    # devices
+    "ForceController",
+    "Pro3Controller",
+    "KBoardListener",
+    "note_name",
+    "describe_chord",
+    # tools
+    "TOOLS",
+    "SYSTEM_PROMPT",
+    # agent
+    "MusicAgent",
+    "execute_action",
+    "loop_random",
+    "loop_ai",
+    # cli
+    "app",
+    "cmd_list_ports",
+    "cmd_random",
+    "cmd_ai",
+]

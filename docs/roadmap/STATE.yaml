@@ -6,7 +6,7 @@
 
 status:
   phase: "1 — Stage 1 completion"
-  cursor: B20              # next batch the loop should attempt (split into orchestrator/ package)
+  cursor: B21              # next batch the loop should attempt (GATE: function-shape vs agent-shape fork)
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -46,7 +46,7 @@ batches:
     depends_on: [B11]
   - id: B20
     title: Split single file into orchestrator/ package
-    status: pending
+    status: done
     depends_on: [B10, B11, B13]
   - id: B21
     title: "GATE(decision): function-shape vs agent-shape fork"

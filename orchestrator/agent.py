@@ -1,0 +1,186 @@
+"""Agent — the Claude decision loop, the action executor, and the run loops."""
+
+import random
+
+from anthropic import AsyncAnthropic
+
+from .clock import BarClock
+from .config import DECISION_INTERVAL_BARS, PERFORMANCE_TARGETS, Config
+from .devices.force import ForceController
+from .devices.kboard import KBoardListener
+from .devices.pro3 import Pro3Controller
+from .state import SessionState
+from .tools import SYSTEM_PROMPT, TOOLS
+
+
+class MusicAgent:
+    def __init__(self, config: Config | None = None, client=None):
+        """Music decision agent.
+
+        `client` is the async Anthropic client (anything exposing
+        `messages.create(...)`). It is injectable so tests can pass a fake
+        returning canned `tool_use` blocks — no API key, no network, no cost.
+        When omitted, a real `AsyncAnthropic()` is constructed lazily on first
+        `decide()` so importing/constructing the agent never needs credentials.
+        """
+        self.config = config or Config()
+        self.client = client
+
+    def _ensure_client(self):
+        # Lazy real-client construction: only when no client was injected and we
+        # actually need to make a call. Keeps construction credential-free.
+        if self.client is None:
+            self.client = AsyncAnthropic()
+        return self.client
+
+    async def decide(self, state: SessionState) -> list[dict]:
+        # Prompt caching: tools + system are byte-identical every cycle, so put a
+        # cache_control breakpoint on the (last) system block. Render order is
+        # tools -> system -> messages, so this caches tools + system together;
+        # only the per-cycle state in the user turn stays uncached. The volatile
+        # state goes after the breakpoint, never in the cached prefix.
+        try:
+            message = await self._ensure_client().messages.create(
+                model=self.config.model,
+                max_tokens=1024,
+                system=[
+                    {
+                        "type": "text",
+                        "text": SYSTEM_PROMPT,
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ],
+                tools=TOOLS,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Current session state:\n```json\n{state.to_json()}\n```\n\n"
+                            "Make your next decision. Respond with 1-3 tool calls."
+                        ),
+                    }
+                ],
+            )
+        except Exception as e:
+            # A failed decision must not kill the live set: skip this cycle.
+            # Returning [] means the loop executes no actions and leaves
+            # bars_since_change untouched (see loop_ai). The error path is
+            # handled here so the loop sees a uniform empty action list.
+            print(f"  ⚠ Agent decision failed, skipping cycle: {e}")
+            return []
+
+        actions = []
+        for block in message.content:
+            if block.type == "tool_use":
+                actions.append({"tool": block.name, "input": block.input})
+        return actions
+
+
+def execute_action(
+    action: dict,
+    force: ForceController,
+    state: SessionState,
+    pro3: "Pro3Controller | None" = None,
+    kboard: "KBoardListener | None" = None,
+) -> None:
+    tool = action["tool"]
+    inp = action["input"]
+
+    if tool == "launch_force_clip":
+        force.launch_clip(inp["track"], inp["scene"])
+        state.active_clips = [c for c in state.active_clips if c[0] != inp["track"]]
+        state.active_clips.append([inp["track"], inp["scene"]])
+
+    elif tool == "stop_force_track":
+        force.stop_track(inp["track"])
+        state.active_clips = [c for c in state.active_clips if c[0] != inp["track"]]
+
+    elif tool == "set_pro3_param":
+        if pro3 is not None:
+            pro3.set_param(inp["param"], inp["value"])
+        else:
+            print(f"  ⚠ set_pro3_param ignored — no Pro 3 connected ({inp})")
+
+    elif tool == "set_performance_target":
+        target = inp["target"]
+        if target not in PERFORMANCE_TARGETS:
+            print(f"  ⚠ set_performance_target ignored — unknown target ({target})")
+        elif kboard is not None:
+            kboard.set_target(target)
+            state.performance_target = target
+            print(f"  → performance target = {target}")
+        else:
+            # No K-Board connected: still record the AI's intent in state so the
+            # next decision sees it; nothing to route.
+            state.performance_target = target
+            print(f"  → performance target = {target} (no K-Board connected)")
+
+    elif tool == "set_section":
+        state.section = inp["section"]
+        state.energy = inp["energy"]
+        print(f"  → section={inp['section']} energy={inp['energy']}")
+
+    state.last_actions.append({"tool": tool, "input": inp})
+    state.last_actions = state.last_actions[-5:]
+
+
+async def loop_random(force: ForceController, clock: BarClock) -> None:
+    """Hello-world: random rhythm-track clip launches every 4 bars."""
+    print(f"Random mode @ {clock.bpm} BPM. Ctrl-C to stop.")
+    while True:
+        await clock.sync(quantum_bars=4)
+        force.launch_clip(track=random.randint(0, 3), scene=random.randint(0, 7))
+
+
+async def loop_ai(
+    force: ForceController,
+    clock: BarClock,
+    agent: MusicAgent,
+    decision_interval_bars: int = DECISION_INTERVAL_BARS,
+    pro3: "Pro3Controller | None" = None,
+    kboard: "KBoardListener | None" = None,
+) -> None:
+    """Claude-driven decisions every decision_interval_bars bars.
+
+    If a `kboard` listener is connected, its rolling summary of what the human
+    just played is copied into `state.user_input` right before each decision so
+    the agent can respond to it, then cleared so the next window starts fresh.
+    """
+    state = SessionState(bpm=clock.bpm, bar=0, bars_since_change=0)
+    # Reflect the K-Board's actual initial mode/target in state so the AI's
+    # first decision knows where the human is routed (performance mode).
+    if kboard is not None:
+        state.performance_target = kboard.target
+    print(
+        f"AI mode @ {clock.bpm} BPM, decisions every {decision_interval_bars} bars. Ctrl-C to stop."
+    )
+
+    while True:
+        await clock.sync(quantum_bars=decision_interval_bars)
+        state.bar = int(clock.bar)
+        state.bars_since_change += decision_interval_bars
+
+        if kboard is not None:
+            state.user_input = kboard.summary()
+            if state.user_input:
+                print(f"  ♪ K-Board: {state.user_input}")
+
+        print(
+            f"\n--- bar {state.bar} | section={state.section} energy={state.energy} ---"
+        )
+
+        try:
+            actions = await agent.decide(state)
+        except Exception as e:
+            print(f"  ⚠ Agent error: {e}")
+            continue
+
+        # Start the next listening window fresh once the agent has seen this one.
+        if kboard is not None:
+            kboard.clear()
+
+        for action in actions:
+            execute_action(action, force, state, pro3, kboard)
+
+        if actions:
+            state.bars_since_change = 0

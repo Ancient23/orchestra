@@ -1,0 +1,127 @@
+"""Claude tools — the AI's action vocabulary — and the system prompt.
+
+Tool definitions are organized by device; the executor that runs them lives in
+`agent.py`. Enums are derived from the config maps so a tool's advertised
+vocabulary always matches what the controllers actually accept.
+"""
+
+from .config import PERFORMANCE_TARGETS, PRO3_CC
+
+TOOLS = [
+    {
+        "name": "launch_force_clip",
+        "description": (
+            "Fire a clip on the Akai Force at (track, scene). "
+            "The Force has 8 tracks × 8 scenes. By convention: "
+            "tracks 0-3 = rhythm/percussion, 4-5 = bass/melodic, 6-7 = chords/leads. "
+            "Within each track, scenes 0-1 are sparse, 2-3 medium, 4-5 full, 6-7 climactic."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "track": {"type": "integer", "minimum": 0, "maximum": 7},
+                "scene": {"type": "integer", "minimum": 0, "maximum": 7},
+            },
+            "required": ["track", "scene"],
+        },
+    },
+    {
+        "name": "stop_force_track",
+        "description": "Stop a track on the Force. Use this to drop elements out of the mix — silence is a tool.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "track": {"type": "integer", "minimum": 0, "maximum": 7},
+            },
+            "required": ["track"],
+        },
+    },
+    {
+        "name": "set_pro3_param",
+        "description": (
+            "Set a synth parameter on the Sequential Pro 3 (the mono lead/bass voice) "
+            "via MIDI CC. Value is 0-127. Use this to shape the live timbre — open or "
+            "close the filter on a build, add resonance for tension, lengthen the release "
+            "for a pad-like tail. Available params: "
+            "cutoff (filter brightness), resonance, env_amount (filter envelope depth), "
+            "attack, decay, release, lfo_rate, lfo_amount. "
+            "Move parameters gradually for musical gestures rather than jumping to extremes."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "param": {
+                    "type": "string",
+                    "enum": sorted(PRO3_CC),
+                },
+                "value": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["param", "value"],
+        },
+    },
+    {
+        "name": "set_performance_target",
+        "description": (
+            "Choose which synth the human's K-Board playing is routed to in performance mode. "
+            "The human plays this synth directly while you orchestrate the rest of the rig around them, "
+            "so pick (and voice) the instrument that best fits the moment — e.g. route them to the Pro 3 "
+            "for a lead and open its filter, then close it down for a softer passage. Re-route as the "
+            "arrangement changes. In Stage 1 the only available target is the Pro 3 ('pro3'). "
+            "This has no effect in listening mode (it only changes where future notes go once you're in "
+            "performance mode)."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "target": {
+                    "type": "string",
+                    "enum": list(PERFORMANCE_TARGETS),
+                },
+            },
+            "required": ["target"],
+        },
+    },
+    {
+        "name": "set_section",
+        "description": (
+            "Mark the current musical section and energy. Helps maintain coherent arrangement. "
+            "Sections progress naturally: intro → verse → build → drop → verse → build → drop → breakdown → outro."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "section": {
+                    "type": "string",
+                    "enum": ["intro", "verse", "build", "drop", "breakdown", "outro"],
+                },
+                "energy": {
+                    "type": "string",
+                    "enum": ["low", "medium", "high"],
+                },
+            },
+            "required": ["section", "energy"],
+        },
+    },
+]
+
+
+SYSTEM_PROMPT = """You are an electronic music orchestrator controlling an Akai Force live arrangement matrix.
+
+You're playing a continuous live set. Every 8 bars, you make decisions about what should change.
+
+Your toolkit is the Force's 8x8 clip matrix plus track stops and section labels. The user has loaded clips into the matrix following this convention:
+- Tracks 0-3: rhythm/percussion (kicks, hats, claps, perc loops)
+- Tracks 4-5: bass and melodic content
+- Tracks 6-7: chords, pads, leads
+
+Within each track, scene rows progress in energy: 0-1 sparse, 2-3 medium, 4-5 full, 6-7 climactic.
+
+You also control a Sequential Pro 3 — a mono analog lead/bass voice — via set_pro3_param. Use it to shape timbre over time: open the filter (cutoff) and add resonance on a build, close it down on a breakdown, lengthen release for tails. Treat these as gradual gestures, not abrupt jumps, and let them track the arrangement energy you set.
+
+A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
+
+In performance mode the human's K-Board notes are routed live to a synth you select with set_performance_target (Stage 1: the Pro 3). You curate which voice they play and shape it for them — pick the right target for the moment and voice it (e.g. open the Pro 3 filter for a singing lead, lengthen the release for a pad) while you keep orchestrating the rest of the rig around their playing. Re-route with set_performance_target when the arrangement calls for a different timbre.
+
+Make musical, restrained decisions. Don't fire 8 things at once. Build energy gradually. A good DJ set spends 4-8 bars in each state before changing. Use stops as much as launches — silence is a tool. Always announce your section and current energy level via set_section so the next decision has context.
+
+Respond with 1-3 tool calls per decision cycle. Brief reasoning is welcome but the actions are what matters."""

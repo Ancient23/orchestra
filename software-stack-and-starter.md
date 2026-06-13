@@ -79,33 +79,28 @@ Three logical components, all in one process:
 
 ## Project layout
 
-For Stage 1, single file is fine:
-
-```
-ai-music-rig/
-├── pyproject.toml
-├── orchestrator.py
-└── README.md
-```
-
-When you outgrow it (probably around Stage 3), split:
+Stage 1 started as a single `orchestrator.py`. As of B20 it is split into the
+`orchestrator/` package (behaviour identical; the package keeps a flat public
+API via `__init__.py` so `from orchestrator import ...` and `python -m
+orchestrator` both work). Current layout:
 
 ```
 orchestrator/
-├── __main__.py        # CLI entry
-├── clock.py           # BarClock, aalink integration
+├── __init__.py        # flat public API (re-exports the symbols below)
+├── __main__.py        # `python -m orchestrator` entry → main.app
+├── main.py            # CLI commands (typer app: list-ports / random / ai)
+├── config.py          # constants + Config (ORCH_* env overrides)
+├── midi.py            # MIDI backend seam (Mido/Fake, output + input)
+├── clock.py           # BarClock (aalink LinkClock arrives at B22)
 ├── state.py           # SessionState
-├── devices/
-│   ├── force.py       # Force MIDI controller
-│   ├── mpc.py
-│   ├── volca.py
-│   ├── prodj.py       # Pro DJ Link reader
-│   └── ...
-├── agent.py           # Claude API loop
-└── tools.py           # Tool definitions, organized by device
+├── tools.py           # Tool definitions + system prompt
+├── agent.py           # Claude API loop, executor, run loops
+└── devices/
+    ├── force.py       # Akai Force MIDI controller
+    ├── pro3.py        # Sequential Pro 3 (CC + note forward)
+    └── kboard.py      # K-Board Pro 4 listener/performance handler
+                       # (mpc.py / volca.py / prodj.py / ... arrive in Stage 2)
 ```
-
-But not yet. KISS first.
 
 ---
 

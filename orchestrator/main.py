@@ -1,0 +1,122 @@
+"""CLI command definitions (the typer app).
+
+`__main__.py` is the `python -m orchestrator` entry point and simply invokes the
+`app` defined here; the script entry in pyproject.toml points at `app` too. The
+commands live in this regular module (not `__main__.py`) so they can be imported
+and re-exported by the package `__init__` without the `__main__` import hazard.
+
+Run modes:
+    python -m orchestrator list-ports      # show available MIDI devices
+    python -m orchestrator random          # random clip launches (no AI)
+    python -m orchestrator ai              # Claude-driven decisions
+
+Setup:
+    pip install anthropic mido python-rtmidi typer
+    export ANTHROPIC_API_KEY=sk-ant-...
+
+On the Force, MIDI Learn must map clip slots to Note On messages on channel 16
+(0-indexed: 15), starting at note 36 = (track 0, scene 0), incrementing by 1
+across scenes, by 8 across tracks. Track stops mapped to notes 100-107.
+"""
+
+import asyncio
+import os
+
+import mido
+import typer
+
+from .agent import MusicAgent, loop_ai, loop_random
+from .clock import BarClock
+from .config import Config
+from .devices.force import ForceController
+from .devices.kboard import KBoardListener
+from .devices.pro3 import Pro3Controller
+from .midi import MidoBackend, MidoInputBackend
+
+app = typer.Typer(no_args_is_help=True)
+
+
+@app.command(name="list-ports")
+def cmd_list_ports():
+    """Print available MIDI ports."""
+    print("MIDI Output ports:")
+    for name in mido.get_output_names():
+        print(f"  - {name}")
+    print("\nMIDI Input ports:")
+    for name in mido.get_input_names():
+        print(f"  - {name}")
+
+
+@app.command(name="random")
+def cmd_random(bpm: float | None = None):
+    """Run the random-picker hello-world loop."""
+    config = Config.from_env()
+    force = ForceController(MidoBackend.from_hint(config.force_port_hint))
+    clock = BarClock(bpm=bpm if bpm is not None else config.bpm)
+    try:
+        asyncio.run(loop_random(force, clock))
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        force.close()
+
+
+@app.command(name="ai")
+def cmd_ai(bpm: float | None = None):
+    """Run the Claude-driven orchestrator."""
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        print("Error: set ANTHROPIC_API_KEY in your environment.")
+        raise typer.Exit(1)
+
+    config = Config.from_env()
+    force = ForceController(MidoBackend.from_hint(config.force_port_hint))
+    clock = BarClock(bpm=bpm if bpm is not None else config.bpm)
+    agent = MusicAgent(config)
+
+    # The Pro 3 is optional: if its USB port isn't present, run Force-only and
+    # let set_pro3_param degrade to a warning rather than failing to start.
+    pro3 = None
+    try:
+        pro3 = Pro3Controller(
+            MidoBackend.from_hint(config.pro3_port_hint), channel=config.pro3_channel
+        )
+    except RuntimeError as e:
+        print(f"Note: Pro 3 not connected, parameter control disabled. ({e})")
+
+    # The K-Board is optional too: without it the loop just runs with an empty
+    # user_input (the AI leads). When present, run it in the configured mode
+    # (default "listening"; "performance" forwards notes to a target synth).
+    # The forward targets map by name to whatever controllers are connected;
+    # Stage 1 has only the Pro 3, and only if it actually opened above.
+    kboard = None
+    targets = {"pro3": pro3} if pro3 is not None else {}
+    try:
+        kboard = KBoardListener(
+            MidoInputBackend.from_hint(config.kboard_port_hint),
+            mode=config.kboard_mode,
+            targets=targets,
+            target=config.performance_target,
+        )
+        print(
+            f"K-Board mode: {config.kboard_mode}"
+            + (
+                f", routing to {config.performance_target}"
+                if config.kboard_mode == "performance"
+                else ""
+            )
+        )
+    except RuntimeError as e:
+        print(f"Note: K-Board not connected, listening mode disabled. ({e})")
+
+    try:
+        asyncio.run(
+            loop_ai(force, clock, agent, config.decision_interval_bars, pro3, kboard)
+        )
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        force.close()
+        if pro3 is not None:
+            pro3.close()
+        if kboard is not None:
+            kboard.close()

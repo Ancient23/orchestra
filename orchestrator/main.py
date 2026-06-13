@@ -34,6 +34,7 @@ from .devices.mpc import MpcController
 from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
 from .devices.prophet6 import Prophet6Controller
+from .devices.volca import VolcaController
 from .midi import MidoBackend, MidoInputBackend
 
 app = typer.Typer(no_args_is_help=True)
@@ -135,6 +136,15 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
     except RuntimeError as e:
         print(f"Note: Prophet-6 not connected, Prophet-6 voice disabled. ({e})")
 
+    # The Volca rack is optional too (Stage 3 texture palette): if its MIDI port
+    # isn't present, run without it and let play_volca degrade to a warning
+    # rather than failing to start. One controller addresses all nine Volcas.
+    volca = None
+    try:
+        volca = VolcaController(MidoBackend.from_hint(config.volca_port_hint))
+    except RuntimeError as e:
+        print(f"Note: Volca rack not connected, texture palette disabled. ({e})")
+
     # The K-Board is optional too: without it the loop just runs with an empty
     # user_input (the AI leads). When present, run it in the configured mode
     # (default "listening"; "performance" forwards notes to a target synth).
@@ -172,6 +182,7 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
                 mpc,
                 pro2,
                 prophet6,
+                volca,
             )
         )
     except KeyboardInterrupt:
@@ -188,3 +199,5 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
             pro2.close()
         if prophet6 is not None:
             prophet6.close()
+        if volca is not None:
+            volca.close()

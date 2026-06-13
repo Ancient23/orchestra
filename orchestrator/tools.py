@@ -12,6 +12,7 @@ from .config import (
     PROPHET6_CC,
     VOICE_DEVICES,
     VOICE_ROLES,
+    VOLCAS,
 )
 
 # The `assign_voice` tool lets the AI clear a role (assign nothing to it) as well
@@ -213,6 +214,32 @@ TOOLS = [
         },
     },
     {
+        "name": "play_volca",
+        "description": (
+            "Trigger a note on one of the nine Korg Volcas — the rig's texture "
+            "palette. Pick the device with `volca` (one of: "
+            "bass, drum, modular, sample, nubass, fm, beats, kick, keys), then "
+            "send a MIDI note number (0-127, middle C = 60) and velocity (0-127). "
+            "The Volcas are for short, characterful gestures — an acid Bass stab, "
+            "an FM bell, an analog Kick punch — layered ON TOP of the main "
+            "arrangement, not for carrying it. Tempo is handled by the rig's "
+            "analog sync chain, so you only trigger notes here. One tool addresses "
+            "the whole rack: change `volca` to play a different one."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "volca": {
+                    "type": "string",
+                    "enum": list(VOLCAS),
+                },
+                "note": {"type": "integer", "minimum": 0, "maximum": 127},
+                "velocity": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["volca", "note"],
+        },
+    },
+    {
         "name": "set_performance_target",
         "description": (
             "Choose which synth the human's K-Board playing is routed to in performance mode. "
@@ -308,6 +335,8 @@ You also control a Sequential Pro 3 — a mono analog lead/bass voice — via se
 You also control a Sequential Pro 2 — a SECOND mono/paraphonic voice alongside the Pro 3 — via play_pro2_note (play pitched notes) and set_pro2_param (shape timbre, same params as the Pro 3). The Pro 2 plays melodic content directly: give it its own role rather than doubling the Pro 3 (e.g. Pro 3 = bass, Pro 2 = a counter-melody, arp, or chord stab). Voice it distinctly from the Pro 3 with set_pro2_param.
 
 You also control a Sequential Prophet-6 — the rig's ONLY true polyphonic voice, the chord/pad instrument — via play_prophet6_chord (sound a chord: a list of notes at once), play_prophet6_note (a single sustained note), and set_prophet6_param (shape the pad, same params as the Pro 3/Pro 2). This is where harmony lives: hold lush chords and pads UNDER the mono Pro 3/Pro 2 lines and the Force/MPC arrangement (e.g. a sustained Cm9 pad while the Pro 3 plays the bassline and the Pro 2 a counter-melody). Don't waste the only poly voice on single notes the mono synths could play — give it the chords. Voice chords musically (open/rootless voicings sit better under a busy mix), swell pads with set_prophet6_param (open the filter, lengthen the release) on builds and close them on breakdowns. The held chord sustains until you change it.
+
+You also control a rack of nine Korg Volcas — the rig's TEXTURE PALETTE — through one play_volca tool (pick the device with the `volca` enum: bass, drum, modular, sample, nubass, fm, beats, kick, keys). These are for short, characterful gestures layered ON TOP of the main arrangement — an acid Bass stab, an FM bell, an analog Kick punch — your seasoning, not the main course. Reach for a Volca to add a small accent or fill, not to carry a part the Force/MPC/synths already cover. Tempo is handled by the rig's analog sync chain, so you only trigger notes.
 
 A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
 

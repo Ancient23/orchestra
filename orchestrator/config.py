@@ -161,6 +161,47 @@ PROPHET6_CC = {
     "lfo_amount": 77,  # LFO amount to destination
 }
 
+# --- Korg Volca rack (Stage 3 — texture palette) --------------------------
+# The Volca rack joins at Stage 3 as the AI's TEXTURE PALETTE: nine Volcas that
+# add short, characterful gestures (acid stabs, FM bells, analog kicks) — the
+# *seasoning*, not the main material (wiring guide §Stage 3). Each Volca has its
+# own 3.5mm-TRS MIDI In, fanned out from the mioXM, and sits on its OWN MIDI
+# channel; tempo is handled out of band by the analog sync chain (Mac MIDI clock
+# → Korg SQ-1 → Volca Beats Sync In → daisy-chained through the rack), so the
+# orchestrator only ever sends NOTES to the Volcas, never clock.
+#
+# Per the software-stack guidance, the whole rack is addressed through ONE
+# parameterized `play_volca` tool (a `volca` enum picks the device) rather than
+# nine separate tools — VOLCAS is that enum, VOLCA_CHANNELS the name → channel
+# map. The nine devices and their grouping come from the wiring guide's Volca-Mix
+# routing (Mix 1: Bass/Drum/Modular, Mix 2: Sample/NuBass/FM, Mix 3:
+# Beats/Kick/Keys); the channel assignments below (0-indexed channels 0–8 = MIDI
+# channels 1–9, in that listed order) are documented defaults — the wiring guide
+# says "each gets its own MIDI channel" and "write down which Volca is on which
+# MIDI channel", so the real per-Volca channel map MUST be confirmed against the
+# rig before a studio session (see hardware_checklist). set_volca_param and the
+# per-device note/CC/NRPN quirks (Volca FM NRPN, Volca Beats drums 36–47, Volca
+# Sample velocity caveats) are deferred to B31.
+VOLCA_PORT_HINT = "Volca"  # substring match (over the mioXM the port likely differs)
+
+VOLCAS = (
+    "bass",
+    "drum",
+    "modular",
+    "sample",
+    "nubass",
+    "fm",
+    "beats",
+    "kick",
+    "keys",
+)
+
+# Volca name → 0-indexed MIDI channel (0 = MIDI ch 1). Channels 0–8 assigned in
+# the VOLCAS order above; each Volca is on a DISTINCT channel so the AI addresses
+# any one independently. Documented default — confirm against the rig.
+VOLCA_CHANNELS = {name: i for i, name in enumerate(VOLCAS)}
+
+
 # --- Voice assignment (Stage 2 — B26) -------------------------------------
 # A purely-conceptual mapping the AI maintains in its head (and in state) of
 # which compositional ROLE each device is currently playing. It sends NO MIDI:
@@ -209,6 +250,7 @@ class Config:
     pro2_channel: int = PRO2_CHANNEL
     prophet6_port_hint: str = PROPHET6_PORT_HINT
     prophet6_channel: int = PROPHET6_CHANNEL
+    volca_port_hint: str = VOLCA_PORT_HINT
     kboard_port_hint: str = KBOARD_PORT_HINT
     kboard_mode: str = KBOARD_MODE
     performance_target: str = PERFORMANCE_TARGET
@@ -251,6 +293,7 @@ class Config:
             prophet6_channel=int(
                 env.get("ORCH_PROPHET6_CHANNEL", defaults.prophet6_channel)
             ),
+            volca_port_hint=env.get("ORCH_VOLCA_PORT_HINT", defaults.volca_port_hint),
             kboard_port_hint=env.get(
                 "ORCH_KBOARD_PORT_HINT", defaults.kboard_port_hint
             ),

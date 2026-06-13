@@ -28,6 +28,11 @@ class SessionState:
     # been silenced. Echoed in state so the next decision sees what chord/pad the
     # Prophet-6 is currently sustaining.
     prophet6_notes: list = field(default_factory=list)
+    # The last Volca the AI triggered (texture palette, B30), as [volca_name,
+    # note], or None when none has fired yet. The rack plays short one-shot
+    # gestures, so unlike the sustained synth voices we keep only the most recent
+    # trigger — echoed in state so the next decision sees what the rack last did.
+    volca_last: list | None = None
     last_actions: list = field(default_factory=list)
     # Rolling summary of what the human just played on the K-Board (listening
     # mode). Empty when nothing was played since the last decision. The Listener

@@ -6,7 +6,7 @@
 
 status:
   phase: "3 — Stage 3 (Volca texture palette)"
-  cursor: B30              # B26 done → Phase 2 complete; B30 (play_volca) actionable, depends_on [B26] done. B60 (deps B02) + B61-gate (deps B26) also independently actionable.
+  cursor: B31              # B30 (play_volca) done → B31 (set_volca_param, deps [B30] done) actionable. B32 (deps [B30]) + B60 (deps B02) + B61-gate (deps B26) also independently actionable.
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -75,7 +75,7 @@ batches:
     depends_on: [B23, B24, B25]
   - id: B30
     title: play_volca tool (generic, 9-volca enum)
-    status: pending
+    status: done
     depends_on: [B26]
   - id: B31
     title: set_volca_param + device quirks
@@ -372,3 +372,33 @@ hardware_checklist:
      of plain CC (revisit PROPHET6_CC / add an NRPN path if so). Tests cover only the
      emitted-bytes contract via FakeMidiBackend incl. multi-note/poly output (no real port);
      the live poly-mode + channel/port-name/note-sounding + CC map are unverified in CI."
+  - "B30: confirm the per-Volca MIDI CHANNEL assignments against the real rack. The code
+     puts the nine Volcas on 0-indexed channels 0-8 (= MIDI channels 1-9) in the order
+     bass, drum, modular, sample, nubass, fm, beats, kick, keys (VOLCAS / VOLCA_CHANNELS in
+     config.py), each DISTINCT so the AI addresses any one independently. These are documented
+     DEFAULTS: the wiring guide §Stage 3 only says 'each gets its own MIDI channel' + 'write
+     down which Volca is on which MIDI channel', and its star-routing EXAMPLE shows Bass=Ch1,
+     Drum=Ch2, FM=Ch3 — note FM=Ch3 in that example CONFLICTS with this code's order (which
+     puts modular on ch3 and fm on ch6). So set each Volca's global MIDI channel to match
+     VOLCA_CHANNELS (or adjust VOLCA_CHANNELS to the rack's actual wiring) and stick the
+     final list on the rack. Tests cover only the emitted note_on/note_off bytes per channel
+     via FakeMidiBackend (no real port); the live channel map is unverified in CI."
+  - "B30: confirm the Volca rack's MIDI port enumerates under a name containing 'Volca'
+     (ORCH_VOLCA_PORT_HINT substring match). Over the mioXM the Volcas are fanned out per
+     DIN port (wiring guide §Stage 3 'Volca MIDI' option A/B), so each will likely enumerate
+     under a mioXM DIN-port name (e.g. 'mioXM DIN 6'), NOT a literal 'Volca' — the current
+     code opens a SINGLE output port for the whole rack and sends each Volca on its own
+     channel, which fits a daisy-chain or a single multi-channel DIN feed; if the rig instead
+     uses one physical port PER Volca (star routing), revisit VolcaController to open/address
+     multiple ports. Set ORCH_VOLCA_PORT_HINT to the actual port name."
+  - "B30: confirm the SQ-1 analog-sync CHAIN drives tempo for the whole rack (wiring guide
+     §Stage 3 'Volca sync'): Mac MIDI clock (mioXM Out 5) -> Korg SQ-1 MIDI In -> SQ-1 Sync
+     Out -> Volca Beats Sync In -> Sync Out daisy-chained through all nine, with each Volca
+     Mix set to PASS sync between its three input channels. The orchestrator deliberately
+     sends NO MIDI clock to the Volcas (VolcaController emits only note_on/note_off — verified
+     by test_controller_never_sends_clock_or_cc); tempo is entirely the SQ-1 chain's job. So
+     in the studio: (1) set up the SQ-1 to convert the Mac's MIDI clock to the analog sync
+     pulse; (2) verify the first Volca pulses and the LAST Volca in the chain stays locked
+     (don't chain >5 deep on a daisy-chain); (3) confirm the SQ-1's tempo agrees with the
+     Ableton Link / Pro DJ Link tempo within tolerance. The sync chain is entirely outside
+     CI and must be bench-verified end-to-end."

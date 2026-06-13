@@ -10,12 +10,16 @@ from .kboard import KBoardListener, describe_chord, note_name
 from .mpc import MpcController
 from .pro2 import Pro2Controller
 from .pro3 import Pro3Controller
+from .prophet6 import Prophet6Controller
+from .volca import VolcaController
 
 __all__ = [
     "ForceController",
     "MpcController",
     "Pro2Controller",
     "Pro3Controller",
+    "Prophet6Controller",
+    "VolcaController",
     "KBoardListener",
     "describe_chord",
     "note_name",

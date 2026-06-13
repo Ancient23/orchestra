@@ -18,6 +18,7 @@ from .devices.mpc import MpcController
 from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
 from .devices.prophet6 import Prophet6Controller
+from .devices.volca import VolcaController
 from .state import SessionState
 from .tools import SYSTEM_PROMPT, TOOLS, VOICE_CLEAR
 
@@ -94,6 +95,7 @@ def execute_action(
     mpc: "MpcController | None" = None,
     pro2: "Pro2Controller | None" = None,
     prophet6: "Prophet6Controller | None" = None,
+    volca: "VolcaController | None" = None,
 ) -> None:
     tool = action["tool"]
     inp = action["input"]
@@ -176,6 +178,18 @@ def execute_action(
         else:
             print(f"  ⚠ set_prophet6_param ignored — no Prophet-6 connected ({inp})")
 
+    elif tool == "play_volca":
+        target_volca = inp["volca"]
+        note = inp["note"]
+        velocity = inp.get("velocity", 100)
+        if volca is not None:
+            volca.play_note(target_volca, note, velocity)
+        else:
+            print(f"  ⚠ play_volca ignored — no Volca rack connected ({inp})")
+        # Record the last Volca trigger regardless so the next decision sees it
+        # (the rack plays short one-shot gestures; we keep only the most recent).
+        state.volca_last = [target_volca, note]
+
     elif tool == "set_performance_target":
         target = inp["target"]
         if target not in PERFORMANCE_TARGETS:
@@ -230,6 +244,7 @@ async def loop_ai(
     mpc: "MpcController | None" = None,
     pro2: "Pro2Controller | None" = None,
     prophet6: "Prophet6Controller | None" = None,
+    volca: "VolcaController | None" = None,
 ) -> None:
     """Claude-driven decisions every decision_interval_bars bars.
 
@@ -271,7 +286,9 @@ async def loop_ai(
             kboard.clear()
 
         for action in actions:
-            execute_action(action, force, state, pro3, kboard, mpc, pro2, prophet6)
+            execute_action(
+                action, force, state, pro3, kboard, mpc, pro2, prophet6, volca
+            )
 
         if actions:
             state.bars_since_change = 0

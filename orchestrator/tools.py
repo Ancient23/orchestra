@@ -227,15 +227,18 @@ TOOLS = [
     {
         "name": "play_volca",
         "description": (
-            "Trigger a note on one of the nine Korg Volcas — the rig's texture "
-            "palette. Pick the device with `volca` (one of: "
-            "bass, drum, modular, sample, nubass, fm, beats, kick, keys), then "
-            "send a MIDI note number (0-127, middle C = 60) and velocity (0-127). "
-            "The Volcas are for short, characterful gestures — an acid Bass stab, "
-            "an FM bell, an analog Kick punch — layered ON TOP of the main "
-            "arrangement, not for carrying it. Tempo is handled by the rig's "
+            "Trigger ONE short note on one of the nine Korg Volcas — the rig's "
+            "TEXTURE PALETTE, your seasoning, not the main material. Pick the "
+            "device with `volca` (one of: bass, drum, modular, sample, nubass, "
+            "fm, beats, kick, keys), then send a MIDI note number (0-127, middle "
+            "C = 60) and velocity (0-127). Think single brushstrokes: an acid "
+            "Bass stab to punctuate a bar, one FM bell glinting over a pad, an "
+            "analog Kick punch on the downbeat. A Volca DECORATES the arrangement "
+            "the Force/MPC/synths already carry — it never carries a part itself. "
+            "Reach for one to add an accent, a fill, or a flash of colour, then "
+            "leave space; a little goes a long way. Tempo is handled by the rig's "
             "analog sync chain, so you only trigger notes here. One tool addresses "
-            "the whole rack: change `volca` to play a different one."
+            "the whole rack: change `volca` to season a different one."
         ),
         "input_schema": {
             "type": "object",
@@ -253,19 +256,22 @@ TOOLS = [
     {
         "name": "set_volca_param",
         "description": (
-            "Set a parameter on one of the nine Korg Volcas to shape its texture "
-            "live (value 0-127). Pick the device with `volca`, the parameter with "
-            "`param`. Each Volca exposes its OWN parameters — sending a param the "
-            "chosen Volca doesn't have is rejected. The CC-driven Volcas: "
-            "bass/keys/modular (cutoff, peak, lfo_rate ...), drum (select, level, "
-            "pitch_1, pitch_2), beats (cutoff, decay, clap_speed), kick (pitch, "
-            "attack, decay, drive), nubass (cutoff, peak, lfo_rate, drive), sample "
-            "(speed, pitch, attack, decay). The Volca FM is special: its parameters "
-            "(transpose, mod_attack, carrier_attack, lfo_rate, algorithm ...) are "
-            "automated over NRPN, handled for you — just set the value. Note: the "
-            "Volca Sample ignores velocity on some parts (speed, pitch), so shape "
-            "those with this tool, not by playing harder. Use small, characterful "
-            "tweaks — the Volcas are seasoning, not the main material."
+            "Tweak a parameter on one of the nine Korg Volcas to colour its "
+            "TEXTURE live (value 0-127) — small seasoning, not the main material. "
+            "Pick the device with `volca`, the parameter with `param`. Each Volca "
+            "exposes its OWN parameters — sending a param the chosen Volca doesn't "
+            "have is rejected. The CC-driven Volcas: bass/keys/modular (cutoff, "
+            "peak, lfo_rate ...), drum (select, level, pitch_1, pitch_2), beats "
+            "(cutoff, decay, clap_speed), kick (pitch, attack, decay, drive), "
+            "nubass (cutoff, peak, lfo_rate, drive), sample (speed, pitch, attack, "
+            "decay). The Volca FM is special: its parameters (transpose, "
+            "mod_attack, carrier_attack, lfo_rate, algorithm ...) are automated "
+            "over NRPN, handled for you — just set the value. Note: the Volca "
+            "Sample ignores velocity on some parts (speed, pitch), so shape those "
+            "with this tool, not by playing harder. Use small, characterful "
+            "nudges to flavour a Volca gesture — a touch of filter sweep or pitch "
+            "wobble. The Volcas are the garnish; don't park a parameter at an "
+            "extreme and let it dominate."
         ),
         "input_schema": {
             "type": "object",
@@ -380,7 +386,7 @@ You also control a Sequential Pro 2 — a SECOND mono/paraphonic voice alongside
 
 You also control a Sequential Prophet-6 — the rig's ONLY true polyphonic voice, the chord/pad instrument — via play_prophet6_chord (sound a chord: a list of notes at once), play_prophet6_note (a single sustained note), and set_prophet6_param (shape the pad, same params as the Pro 3/Pro 2). This is where harmony lives: hold lush chords and pads UNDER the mono Pro 3/Pro 2 lines and the Force/MPC arrangement (e.g. a sustained Cm9 pad while the Pro 3 plays the bassline and the Pro 2 a counter-melody). Don't waste the only poly voice on single notes the mono synths could play — give it the chords. Voice chords musically (open/rootless voicings sit better under a busy mix), swell pads with set_prophet6_param (open the filter, lengthen the release) on builds and close them on breakdowns. The held chord sustains until you change it.
 
-You also control a rack of nine Korg Volcas — the rig's TEXTURE PALETTE — through one play_volca tool (pick the device with the `volca` enum: bass, drum, modular, sample, nubass, fm, beats, kick, keys). These are for short, characterful gestures layered ON TOP of the main arrangement — an acid Bass stab, an FM bell, an analog Kick punch — your seasoning, not the main course. Reach for a Volca to add a small accent or fill, not to carry a part the Force/MPC/synths already cover. Tempo is handled by the rig's analog sync chain, so you only trigger notes.
+You also control a rack of nine Korg Volcas — the rig's TEXTURE PALETTE — through one play_volca tool (pick the device with the `volca` enum: bass, drum, modular, sample, nubass, fm, beats, kick, keys) and shape each with set_volca_param. Treat the Volcas as SEASONING, not the main material: short, characterful gestures layered ON TOP of the arrangement — an acid Bass stab, one FM bell glinting over a pad, an analog Kick punch on the downbeat. They DECORATE the parts the Force/MPC/synths already carry; a Volca should never carry a part itself. Reach for one to add an accent, a fill, or a flash of colour, then leave space — a little goes a long way, so resist firing several at once. Tempo is handled by the rig's analog sync chain, so you only trigger notes.
 
 A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
 

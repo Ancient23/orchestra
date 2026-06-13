@@ -5,8 +5,8 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "3 — Stage 3 (Volca texture palette)"
-  cursor: B32              # B31 (set_volca_param + device quirks) done → B32 (texture-palette prompt/tool-description pass, deps [B30] done) is next. ALSO independently actionable: B40-gate(input) (Squid SysEx chart, deps [B31] now done — a gate, surface+stop), B60 (deps [B02]), B61-gate (deps [B26]).
+  phase: "3 — Stage 3 (Volca texture palette) COMPLETE → next is Stage 4 (Toraiz Squid)"
+  cursor: B40              # B32 (texture-palette prompt/tool-description pass, deps [B30]) done → COMPLETES Stage 3 software. B40 is a GATE(input) (Squid SysEx implementation chart, deps [B31] done) — a worker must SURFACE the request and STOP, not invent the format. ALSO independently actionable: B60 (deps [B02]), B61-gate (deps [B26]).
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -83,7 +83,7 @@ batches:
     depends_on: [B30]
   - id: B32
     title: Texture-palette prompt/tool-description pass
-    status: pending
+    status: done
     depends_on: [B30]
   - id: B40
     title: "GATE(input): Squid SysEx implementation chart"

@@ -252,3 +252,52 @@ def test_execute_action_play_volca_degrades_without_controller():
 def test_session_state_serializes_volca_last():
     state = _state()
     assert "volca_last" in state.to_json()
+
+
+# --- B32: texture-palette prompt/tool-description pass ---------------------
+#
+# The Volcas must read as short, characterful gestures / seasoning, NOT main
+# material. These snapshot-style assertions pin that guidance into the prompt
+# and both Volca tool descriptions so a future edit can't quietly drop the
+# "seasoning, not the main material" framing the AI relies on.
+
+
+def _volca_tool(name: str) -> dict:
+    tool = next((t for t in TOOLS if t["name"] == name), None)
+    assert tool is not None, f"{name} tool must be registered"
+    return tool
+
+
+def test_play_volca_description_reads_as_seasoning_not_main_material():
+    desc = _volca_tool("play_volca")["description"].lower()
+    # Framed as texture/seasoning...
+    assert "texture palette" in desc
+    assert "seasoning" in desc
+    assert "not the main material" in desc
+    # ...for short characterful gestures...
+    assert "short" in desc
+    # ...that decorate rather than carry the arrangement.
+    assert "never carries a part" in desc
+
+
+def test_set_volca_param_description_reads_as_seasoning_not_main_material():
+    desc = _volca_tool("set_volca_param")["description"].lower()
+    assert "texture" in desc
+    assert "seasoning" in desc
+    assert "not the main material" in desc
+    # A param tweak is a small nudge, not a dominating extreme.
+    assert "small" in desc
+    assert "extreme" in desc
+
+
+def test_system_prompt_frames_volcas_as_seasoning_not_main_material():
+    from orchestrator import SYSTEM_PROMPT
+
+    prompt = SYSTEM_PROMPT.lower()
+    assert "texture palette" in prompt
+    assert "seasoning, not the main material" in prompt
+    # The contrast: Volcas decorate the parts the other gear already carries.
+    assert "never carry a part itself" in prompt
+    # The mentioned device tools are both named so the framing is actionable.
+    assert "play_volca" in SYSTEM_PROMPT
+    assert "set_volca_param" in SYSTEM_PROMPT

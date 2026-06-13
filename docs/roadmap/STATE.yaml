@@ -6,10 +6,10 @@
 
 status:
   phase: "0 — Foundation"
-  cursor: B00              # next batch the loop should attempt
-  last_sentinel: null      # set by the most recent iteration
+  cursor: B01              # next batch the loop should attempt
+  last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
-  updated: 2026-06-12
+  updated: 2026-06-13
 
 # Per-batch status. actionable = (status: pending) AND all depends_on are done.
 # Gate batches are implemented as: worker emits HUMAN_GATE, sets status: blocked,
@@ -17,7 +17,7 @@ status:
 batches:
   - id: B00
     title: MIDI backend abstraction + test harness
-    status: pending
+    status: done
     depends_on: []
   - id: B01
     title: Config consolidation, model id, prompt caching

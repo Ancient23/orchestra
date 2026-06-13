@@ -26,6 +26,7 @@ import os
 import random
 import time
 from dataclasses import dataclass, field, asdict
+from typing import Protocol
 
 import mido
 import typer
@@ -93,16 +94,64 @@ def find_port(hint: str, output: bool = True) -> str:
     )
 
 
-class ForceController:
+# ---------------------------------------------------------------------------
+# MIDI backend seam
+#
+# All MIDI output goes through a MidiBackend so the agent/controllers can be
+# tested with no hardware. `MidoBackend` wraps a real mido output port;
+# `FakeMidiBackend` records sent messages in memory for assertions in tests.
+# ---------------------------------------------------------------------------
+
+
+class MidiBackend(Protocol):
+    """Anything that can send a mido.Message and be closed."""
+
+    def send(self, message: mido.Message) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class MidoBackend:
+    """Real backend: opens a mido output port and sends to hardware."""
+
     def __init__(self, port_name: str):
         self.port = mido.open_output(port_name)
-        print(f"Force connected via: {port_name}")
+        print(f"MIDI output connected via: {port_name}")
+
+    @classmethod
+    def from_hint(cls, hint: str) -> "MidoBackend":
+        return cls(find_port(hint, output=True))
+
+    def send(self, message: mido.Message) -> None:
+        self.port.send(message)
+
+    def close(self) -> None:
+        self.port.close()
+
+
+class FakeMidiBackend:
+    """In-memory backend: records every sent message; opens no port."""
+
+    def __init__(self):
+        self.sent: list[mido.Message] = []
+        self.closed = False
+
+    def send(self, message: mido.Message) -> None:
+        self.sent.append(message)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class ForceController:
+    def __init__(self, backend: MidiBackend):
+        self.backend = backend
 
     def launch_clip(self, track: int, scene: int) -> None:
         if not (0 <= track < 8 and 0 <= scene < 8):
             raise ValueError(f"Clip ({track}, {scene}) out of range")
         note = FORCE_CLIP_BASE_NOTE + 8 * track + scene
-        self.port.send(
+        self.backend.send(
             mido.Message("note_on", channel=FORCE_CONTROL_CH, note=note, velocity=127)
         )
         print(f"  → Force clip ({track}, {scene})  [note {note}]")
@@ -111,13 +160,13 @@ class ForceController:
         if not 0 <= track < 8:
             raise ValueError(f"Track {track} out of range")
         note = FORCE_STOP_BASE_NOTE + track
-        self.port.send(
+        self.backend.send(
             mido.Message("note_on", channel=FORCE_CONTROL_CH, note=note, velocity=127)
         )
         print(f"  → Force stop track {track}")
 
     def send_cc(self, control: int, value: int) -> None:
-        self.port.send(
+        self.backend.send(
             mido.Message(
                 "control_change", channel=FORCE_CONTROL_CH, control=control, value=value
             )
@@ -125,7 +174,7 @@ class ForceController:
         print(f"  → Force CC{control} = {value}")
 
     def close(self) -> None:
-        self.port.close()
+        self.backend.close()
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +390,7 @@ def cmd_list_ports():
 @app.command(name="random")
 def cmd_random(bpm: float = DEFAULT_BPM):
     """Run the random-picker hello-world loop."""
-    force = ForceController(find_port(FORCE_PORT_HINT, output=True))
+    force = ForceController(MidoBackend.from_hint(FORCE_PORT_HINT))
     clock = BarClock(bpm=bpm)
     try:
         asyncio.run(loop_random(force, clock))
@@ -358,7 +407,7 @@ def cmd_ai(bpm: float = DEFAULT_BPM):
         print("Error: set ANTHROPIC_API_KEY in your environment.")
         raise typer.Exit(1)
 
-    force = ForceController(find_port(FORCE_PORT_HINT, output=True))
+    force = ForceController(MidoBackend.from_hint(FORCE_PORT_HINT))
     clock = BarClock(bpm=bpm)
     agent = MusicAgent()
     try:

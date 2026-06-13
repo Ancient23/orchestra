@@ -6,7 +6,7 @@
 
 status:
   phase: "1 — Stage 1 completion"
-  cursor: B21              # STAYS at B21 — blocked on a human answer to the function-vs-agent gate
+  cursor: B22              # B21 gate resolved (stay function-shape); B22 is the next actionable batch
   last_sentinel: HUMAN_GATE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -50,7 +50,7 @@ batches:
     depends_on: [B10, B11, B13]
   - id: B21
     title: "GATE(decision): function-shape vs agent-shape fork"
-    status: blocked
+    status: done          # human answered (a) Stay function-shape — see gates: below
     gate: decision
     depends_on: [B20]
   - id: B22
@@ -183,7 +183,20 @@ gates:
   - batch: B21
     title: "Function-shape vs agent-shape fork — how does Claude drive each 8-bar cycle?"
     raised: 2026-06-13
-    status: open              # awaiting a human answer; B21 is blocked
+    status: resolved          # human answered; no longer blocking
+    answered: 2026-06-13
+    decision: "(a) Stay function-shape"
+    answer: |
+      (a) STAY FUNCTION-SHAPE. None of the four triggers (1 setlist awareness,
+      2 K-Board listening-history reasoning, 3 planning ahead, 4 conductor-mode
+      multi-tool gestures) genuinely applies yet, so keep the one
+      `client.messages.create` per 8-bar cycle loop and revisit the fork later.
+      This decision introduces NO new batch — function-shape is already exactly
+      what Stage 1 built, so there is nothing to implement. All agent-shape work
+      (Claude Agent SDK session-per-cycle, OAuth/subscription auth, file-reading
+      / multi-step planning) remains DEFERRED until a trigger concretely hits;
+      do not pre-build the SDK surface as ceremony (PRD §"function shape vs agent
+      shape"). Stage 2 device work (B22+) sits on the unchanged function shape.
     question: |
       DECISION NEEDED — B21: How should Claude drive each 8-bar cycle from here on?
       (PRD §"Key architectural decision: function shape vs agent shape" — re-evaluate at Stage 2.)

@@ -5,9 +5,9 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "1 — Stage 1 completion"
-  cursor: B22              # B21 gate resolved (stay function-shape); B22 is the next actionable batch
-  last_sentinel: HUMAN_GATE  # set by the most recent iteration
+  phase: "2 — Stage 2 devices"
+  cursor: B23              # B22 done; B23/B24/B25 (controllers) all actionable — depend_on [B20]
+  last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -55,7 +55,7 @@ batches:
     depends_on: [B20]
   - id: B22
     title: Ableton Link clock (aalink)
-    status: pending
+    status: done
     depends_on: [B20]
   - id: B23
     title: MPC Live 2 controller + tools
@@ -312,3 +312,15 @@ hardware_checklist:
      spreads notes across channels, so collapsing them to one channel is fine for the
      mono Pro 3 but loses per-note pitch-bend. Confirm this is acceptable for the Pro 3
      voice (mono lead/bass), or revisit if a poly/MPE target synth is added at Stage 2."
+  - "B22: live-verify the Ableton Link clock against the real rig. Install the optional
+     dep (`uv pip install 'orchestra[link]'`), run `python -m orchestrator ai --clock link`
+     (or `random --clock link`) and confirm the Mac, Akai Force, and MPC all join the SAME
+     Link session and agree on tempo within ±0.1 BPM (PRD Stage 2 / wiring guide §\"verify\").
+     Also confirm phase/downbeat alignment: LinkClock.sync(quantum_bars) resolves on shared
+     bar boundaries so the 8-bar decision cycle lands on the session's bars, not drifting.
+     Tests cover only the interface contract (manual path) + the link import-guard against a
+     FAKE aalink (no real peers, per the hard rules); the live multi-peer lock is unverified
+     in CI. NOTE: the aalink API was confirmed against artfwo/aalink src (Link(bpm, loop=None),
+     .enabled/.tempo/.beat properties, await sync(beat, offset=0)) but the binary wheel was
+     NOT installed in CI — sanity-check those member names against the installed aalink the
+     first time you run --clock link, and adjust LinkClock if a version differs."

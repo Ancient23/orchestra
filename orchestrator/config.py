@@ -16,6 +16,12 @@ MODEL = "claude-opus-4-8"
 DECISION_INTERVAL_BARS = 8
 DEFAULT_BPM = 124.0
 
+# Bar-clock source (B22). "manual" is the self-contained monotonic BarClock and
+# stays the default; "link" is the Ableton Link clock (LinkClock), which needs
+# the optional `aalink` dependency (`uv pip install 'orchestra[link]'`).
+CLOCK_KINDS = ("manual", "link")
+DEFAULT_CLOCK = "manual"
+
 FORCE_PORT_HINT = "Force"  # substring match on MIDI port name
 FORCE_CONTROL_CH = 15  # 0-indexed: MIDI channel 16
 FORCE_CLIP_BASE_NOTE = 36  # note 36 = (track 0, scene 0)
@@ -81,6 +87,7 @@ class Config:
     model: str = MODEL
     decision_interval_bars: int = DECISION_INTERVAL_BARS
     bpm: float = DEFAULT_BPM
+    clock: str = DEFAULT_CLOCK
     force_port_hint: str = FORCE_PORT_HINT
     pro3_port_hint: str = PRO3_PORT_HINT
     pro3_channel: int = PRO3_CHANNEL
@@ -89,6 +96,10 @@ class Config:
     performance_target: str = PERFORMANCE_TARGET
 
     def __post_init__(self) -> None:
+        if self.clock not in CLOCK_KINDS:
+            raise ValueError(
+                f"Unknown clock '{self.clock}'. Known: {list(CLOCK_KINDS)}"
+            )
         if self.kboard_mode not in KBOARD_MODES:
             raise ValueError(
                 f"Unknown kboard_mode '{self.kboard_mode}'. Known: {list(KBOARD_MODES)}"
@@ -109,6 +120,7 @@ class Config:
                 env.get("ORCH_DECISION_INTERVAL_BARS", defaults.decision_interval_bars)
             ),
             bpm=float(env.get("ORCH_BPM", defaults.bpm)),
+            clock=env.get("ORCH_CLOCK", defaults.clock),
             force_port_hint=env.get("ORCH_FORCE_PORT_HINT", defaults.force_port_hint),
             pro3_port_hint=env.get("ORCH_PRO3_PORT_HINT", defaults.pro3_port_hint),
             pro3_channel=int(env.get("ORCH_PRO3_CHANNEL", defaults.pro3_channel)),

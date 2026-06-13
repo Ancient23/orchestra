@@ -17,10 +17,12 @@ Run modes:
 """
 
 from .agent import MusicAgent, execute_action, loop_ai, loop_random
-from .clock import BarClock
+from .clock import BarClock, LinkClock, make_clock
 from .config import (
+    CLOCK_KINDS,
     DECISION_INTERVAL_BARS,
     DEFAULT_BPM,
+    DEFAULT_CLOCK,
     FORCE_CLIP_BASE_NOTE,
     FORCE_CONTROL_CH,
     FORCE_PORT_HINT,
@@ -58,6 +60,8 @@ __all__ = [
     "MODEL",
     "DECISION_INTERVAL_BARS",
     "DEFAULT_BPM",
+    "CLOCK_KINDS",
+    "DEFAULT_CLOCK",
     "FORCE_PORT_HINT",
     "FORCE_CONTROL_CH",
     "FORCE_CLIP_BASE_NOTE",
@@ -82,6 +86,8 @@ __all__ = [
     "FakeMidiInputBackend",
     # clock / state
     "BarClock",
+    "LinkClock",
+    "make_clock",
     "SessionState",
     # devices
     "ForceController",

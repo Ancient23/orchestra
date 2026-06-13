@@ -9,6 +9,12 @@ dependencies = [
     "typer>=0.25.1",
 ]
 
+# Optional Ableton Link clock (B22). NOT a default/runtime dependency: the
+# default `--clock manual` and the whole test suite never import aalink. Only
+# `--clock link` needs it; install with `uv pip install 'orchestra[link]'`.
+[project.optional-dependencies]
+link = ["aalink>=0.2.2"]
+
 [project.scripts]
 orchestrator = "orchestrator.main:app"
 

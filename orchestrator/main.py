@@ -26,7 +26,7 @@ import mido
 import typer
 
 from .agent import MusicAgent, loop_ai, loop_random
-from .clock import BarClock
+from .clock import make_clock
 from .config import Config
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener
@@ -48,13 +48,20 @@ def cmd_list_ports():
 
 
 @app.command(name="random")
-def cmd_random(bpm: float | None = None):
-    """Run the random-picker hello-world loop."""
+def cmd_random(bpm: float | None = None, clock: str | None = None):
+    """Run the random-picker hello-world loop.
+
+    --clock link|manual selects the bar clock (default manual). `link` needs the
+    optional `aalink` dependency (`uv pip install 'orchestra[link]'`).
+    """
     config = Config.from_env()
     force = ForceController(MidoBackend.from_hint(config.force_port_hint))
-    clock = BarClock(bpm=bpm if bpm is not None else config.bpm)
+    bar_clock = make_clock(
+        clock if clock is not None else config.clock,
+        bpm=bpm if bpm is not None else config.bpm,
+    )
     try:
-        asyncio.run(loop_random(force, clock))
+        asyncio.run(loop_random(force, bar_clock))
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
@@ -62,15 +69,24 @@ def cmd_random(bpm: float | None = None):
 
 
 @app.command(name="ai")
-def cmd_ai(bpm: float | None = None):
-    """Run the Claude-driven orchestrator."""
+def cmd_ai(bpm: float | None = None, clock: str | None = None):
+    """Run the Claude-driven orchestrator.
+
+    --clock link|manual selects the bar clock (default manual). `link` syncs to
+    an Ableton Link session and needs the optional `aalink` dependency
+    (`uv pip install 'orchestra[link]'`); choosing it without aalink installed
+    raises a clear error at startup.
+    """
     if not os.environ.get("ANTHROPIC_API_KEY"):
         print("Error: set ANTHROPIC_API_KEY in your environment.")
         raise typer.Exit(1)
 
     config = Config.from_env()
     force = ForceController(MidoBackend.from_hint(config.force_port_hint))
-    clock = BarClock(bpm=bpm if bpm is not None else config.bpm)
+    bar_clock = make_clock(
+        clock if clock is not None else config.clock,
+        bpm=bpm if bpm is not None else config.bpm,
+    )
     agent = MusicAgent(config)
 
     # The Pro 3 is optional: if its USB port isn't present, run Force-only and
@@ -110,7 +126,9 @@ def cmd_ai(bpm: float | None = None):
 
     try:
         asyncio.run(
-            loop_ai(force, clock, agent, config.decision_interval_bars, pro3, kboard)
+            loop_ai(
+                force, bar_clock, agent, config.decision_interval_bars, pro3, kboard
+            )
         )
     except KeyboardInterrupt:
         print("\nStopped.")

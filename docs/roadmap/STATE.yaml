@@ -6,7 +6,7 @@
 
 status:
   phase: "1 — Stage 1 completion"
-  cursor: B11              # next batch the loop should attempt
+  cursor: B12              # next batch the loop should attempt (a decision gate)
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -33,7 +33,7 @@ batches:
     depends_on: [B00]
   - id: B11
     title: K-Board listening mode
-    status: pending
+    status: done
     depends_on: [B00]
   - id: B12
     title: "GATE(decision): K-Board mode strategy"
@@ -136,3 +136,16 @@ hardware_checklist:
      Pro 3 expects 0–10V; calibrate CV In 1 (pitch) so middle C tracks, set CV In 2
      as Gate, assign CV In 3 to filter cutoff in the mod matrix. (CV path is separate
      from the MIDI-CC tool added in B10; this just confirms the documented wiring.)"
+  - "B11: confirm the K-Board Pro 4 enumerates as a class-compliant USB MIDI *input*
+     whose port name contains 'K-Board' (ORCH_KBOARD_PORT_HINT substring match);
+     if macOS shows it as e.g. 'Keith McMillen K-Board Pro 4' or 'KMI', adjust the hint."
+  - "B11: confirm the K-Board's MPE/channel-pressure behaviour matches the listener's
+     assumptions — it sends note_on/note_off plus channel aftertouch and/or per-note
+     polytouch. The listener treats both aftertouch and polytouch as 'pressure' and
+     thresholds at value>=40 (moderate) / >=90 (heavy); calibrate those thresholds to
+     the real surface's pressure range during the studio session."
+  - "B11: in MPE mode the K-Board spreads notes across one channel each; the listener
+     ignores channel and pools all held notes into one chord summary, which is what we
+     want for listening mode. Confirm this reads musically with real two-hand voicings
+     (and that the chord-name guesser's small shape table is good enough — extend
+     _CHORD_SHAPES if common voicings come back as raw note lists)."

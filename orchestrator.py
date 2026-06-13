@@ -24,6 +24,7 @@ import asyncio
 import json
 import os
 import random
+import threading
 import time
 from dataclasses import dataclass, field, asdict
 from typing import Protocol
@@ -69,6 +70,16 @@ FORCE_STOP_BASE_NOTE = 100  # note 100 = stop track 0
 # manual / Global settings) before a studio session — see hardware_checklist.
 PRO3_PORT_HINT = "Pro 3"  # substring match on the Pro 3's USB MIDI port name
 PRO3_CHANNEL = 0  # 0-indexed: MIDI channel 1 (Pro 3 factory default)
+
+# --- K-Board Pro 4 (Stage 1 human input surface) --------------------------
+# The K-Board is a class-compliant USB MIDI *input* device (see wiring guide
+# §Stage 1). At Stage 1 the orchestrator runs it in "listening mode": it does
+# not pass the notes through to a synth — it captures what the human plays as
+# data ("held a Cm9 with sustained pressure") and feeds a rolling summary into
+# the next AI decision. Performance/Conductor modes are gated behind B12.
+KBOARD_PORT_HINT = "K-Board"  # substring match on the K-Board's USB MIDI port name
+KBOARD_INPUT_WINDOW = 16  # how many recent input events the summary considers
+
 PRO3_CC = {
     "cutoff": 74,  # MIDI-standard Brightness (Pro 3 Filter 1 cutoff)
     "resonance": 71,  # MIDI-standard Harmonic Content (Pro 3 Filter 1 resonance)
@@ -95,6 +106,7 @@ class Config:
     force_port_hint: str = FORCE_PORT_HINT
     pro3_port_hint: str = PRO3_PORT_HINT
     pro3_channel: int = PRO3_CHANNEL
+    kboard_port_hint: str = KBOARD_PORT_HINT
 
     @classmethod
     def from_env(cls, env: dict | None = None) -> "Config":
@@ -109,6 +121,9 @@ class Config:
             force_port_hint=env.get("ORCH_FORCE_PORT_HINT", defaults.force_port_hint),
             pro3_port_hint=env.get("ORCH_PRO3_PORT_HINT", defaults.pro3_port_hint),
             pro3_channel=int(env.get("ORCH_PRO3_CHANNEL", defaults.pro3_channel)),
+            kboard_port_hint=env.get(
+                "ORCH_KBOARD_PORT_HINT", defaults.kboard_port_hint
+            ),
         )
 
 
@@ -206,6 +221,70 @@ class FakeMidiBackend:
         self.closed = True
 
 
+# ---------------------------------------------------------------------------
+# MIDI *input* backend seam
+#
+# Input mirrors the output seam: incoming hardware events (the K-Board's notes
+# and pressure) arrive through a callback so the listener can stay
+# hardware-free in tests. `MidoInputBackend` wraps a real mido input port and
+# forwards each message to a registered callback. `FakeMidiInputBackend` opens
+# no port — tests call `.feed(message)` to inject SYNTHETIC events.
+# ---------------------------------------------------------------------------
+
+
+class MidiInputBackend(Protocol):
+    """Anything that delivers incoming mido.Messages to a callback and closes."""
+
+    def set_callback(self, callback) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class MidoInputBackend:
+    """Real input backend: opens a mido input port and delivers messages to a
+    callback. mido invokes the callback from its own thread when a message
+    arrives — the listener it feeds only mutates simple state, no I/O."""
+
+    def __init__(self, port_name: str):
+        self._callback = None
+        self.port = mido.open_input(port_name, callback=self._dispatch)
+        print(f"MIDI input connected via: {port_name}")
+
+    @classmethod
+    def from_hint(cls, hint: str) -> "MidoInputBackend":
+        return cls(find_port(hint, output=False))
+
+    def _dispatch(self, message: mido.Message) -> None:
+        if self._callback is not None:
+            self._callback(message)
+
+    def set_callback(self, callback) -> None:
+        self._callback = callback
+
+    def close(self) -> None:
+        self.port.close()
+
+
+class FakeMidiInputBackend:
+    """In-memory input backend: opens no port. Tests push SYNTHETIC events with
+    `.feed(message)`, which are delivered to the registered callback exactly as
+    a real port would deliver them."""
+
+    def __init__(self):
+        self._callback = None
+        self.closed = False
+
+    def set_callback(self, callback) -> None:
+        self._callback = callback
+
+    def feed(self, message: mido.Message) -> None:
+        if self._callback is not None:
+            self._callback(message)
+
+    def close(self) -> None:
+        self.closed = True
+
+
 class ForceController:
     def __init__(self, backend: MidiBackend):
         self.backend = backend
@@ -274,6 +353,168 @@ class Pro3Controller:
 
 
 # ---------------------------------------------------------------------------
+# K-Board Pro 4 listener (Stage 1: listening mode)
+#
+# Captures what the human plays on the K-Board and turns it into a short
+# natural-language summary ("held Cm9, sustained pressure") that the agent
+# reads each decision cycle. This is the Listener corner of the architecture
+# diagram: it only writes to state, never emits MIDI, and is fully testable by
+# feeding synthetic events into a FakeMidiInputBackend (no port opened).
+#
+# "Listening mode" only — it does NOT pass notes through to a synth and does
+# NOT fire tool calls. Performance/Conductor modes are a separate decision
+# (gate B12) and are intentionally not built here.
+# ---------------------------------------------------------------------------
+
+# Note names for the 12 pitch classes (sharps; matches common chord spelling).
+_NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+# Interval-set -> chord-quality label. Intervals are pitch classes relative to
+# the lowest held note (the assumed root), so this recognizes the chord in any
+# inversion that keeps the root on the bottom. Deliberately small: enough to
+# give the agent a useful hint, not a full chord engine.
+_CHORD_SHAPES = {
+    frozenset({0, 4, 7}): "maj",
+    frozenset({0, 3, 7}): "min",
+    frozenset({0, 3, 6}): "dim",
+    frozenset({0, 4, 8}): "aug",
+    frozenset({0, 5, 7}): "sus4",
+    frozenset({0, 2, 7}): "sus2",
+    frozenset({0, 4, 7, 11}): "maj7",
+    frozenset({0, 3, 7, 10}): "min7",
+    frozenset({0, 4, 7, 10}): "7",
+    frozenset({0, 3, 6, 10}): "min7b5",
+    frozenset({0, 3, 6, 9}): "dim7",
+    frozenset({0, 3, 7, 11}): "minMaj7",
+    frozenset({0, 4, 7, 9}): "6",
+    frozenset({0, 3, 7, 9}): "min6",
+    # 9th-ish shapes (root + the colour tones the K-Board player tends to hold)
+    frozenset({0, 3, 7, 10, 2}): "min9",
+    frozenset({0, 4, 7, 11, 2}): "maj9",
+    frozenset({0, 4, 7, 10, 2}): "9",
+}
+
+
+def note_name(note: int) -> str:
+    """MIDI note number -> name with octave (middle C = C4, MIDI 60)."""
+    return f"{_NOTE_NAMES[note % 12]}{note // 12 - 1}"
+
+
+def describe_chord(notes: list[int]) -> str:
+    """Best-effort label for a set of simultaneously held MIDI notes.
+
+    Returns the lowest note's name plus a recognized quality (e.g. "Cm9"), or
+    just the note name for a single note, or a slash-joined list when the shape
+    isn't recognized. Octave-agnostic for the quality match; the printed root
+    keeps its octave so "held a low Cm9" reads correctly.
+    """
+    if not notes:
+        return ""
+    ordered = sorted(notes)
+    root = ordered[0]
+    if len(ordered) == 1:
+        return note_name(root)
+    intervals = frozenset((n - root) % 12 for n in ordered)
+    quality = _CHORD_SHAPES.get(intervals)
+    if quality is not None:
+        label = "" if quality == "maj" else quality
+        return f"{_NOTE_NAMES[root % 12]}{label}"
+    # Unknown shape: list the note names so the agent still sees the pitches.
+    return "/".join(_NOTE_NAMES[n % 12] for n in ordered)
+
+
+class KBoardListener:
+    """Listening mode for the K-Board Pro 4.
+
+    Subscribes to a MidiInputBackend and maintains a rolling picture of recent
+    human input: which notes are currently held, the strongest pressure seen,
+    and the most recent chord/notes played. `summary()` renders that into one
+    line for the agent; `loop_ai` copies it into `SessionState.user_input` each
+    cycle. Nothing here opens a port or emits MIDI.
+
+    Threading note: a real input backend calls `_on_message` from mido's reader
+    thread while the asyncio loop reads `summary()` between decisions. The
+    handler only does cheap dict/list mutations and snapshots are taken under a
+    lock, so the cross-thread read is safe without blocking the audio path.
+    """
+
+    def __init__(
+        self,
+        backend: MidiInputBackend,
+        window: int = KBOARD_INPUT_WINDOW,
+    ):
+        self.backend = backend
+        self.window = window
+        self._held: dict[int, int] = {}  # note -> velocity, currently down
+        self._recent: list[int] = []  # last chord/notes released or held
+        self._max_pressure = 0  # peak aftertouch/poly-pressure since last clear
+        self._any_input = False
+        self._lock = threading.Lock()
+        backend.set_callback(self._on_message)
+
+    def _on_message(self, message: mido.Message) -> None:
+        with self._lock:
+            t = message.type
+            if t == "note_on" and message.velocity > 0:
+                self._held[message.note] = message.velocity
+                self._any_input = True
+                # Track the fullest voicing held at once, so a chord released
+                # note-by-note is still summarized as the whole chord (not just
+                # the last finger to lift) once everything is up.
+                self._recent = sorted(self._held)
+            elif t == "note_off" or (t == "note_on" and message.velocity == 0):
+                self._held.pop(message.note, None)
+            elif t == "aftertouch":  # channel pressure
+                self._max_pressure = max(self._max_pressure, message.value)
+                self._any_input = True
+            elif t == "polytouch":  # per-note pressure
+                self._max_pressure = max(self._max_pressure, message.value)
+                self._any_input = True
+
+    def summary(self) -> str:
+        """One-line description of recent human input, or "" if nothing played.
+
+        Held notes win over released ones (the human is playing *now*); pressure
+        is reported qualitatively. This is what reaches the agent each cycle.
+        """
+        with self._lock:
+            held = sorted(self._held)
+            recent = list(self._recent)
+            pressure = self._max_pressure
+            any_input = self._any_input
+
+        if not any_input:
+            return ""
+
+        if held:
+            chord = describe_chord(held)
+            phrase = f"holding {chord}"
+        elif recent:
+            chord = describe_chord(recent)
+            phrase = f"just played {chord}"
+        else:
+            phrase = "played briefly"
+
+        if pressure >= 90:
+            phrase += ", heavy sustained pressure"
+        elif pressure >= 40:
+            phrase += ", moderate pressure"
+
+        return phrase
+
+    def clear(self) -> None:
+        """Forget pressure/recent history for the next window. Held notes stay
+        held (the human may still be holding the chord across the boundary)."""
+        with self._lock:
+            self._recent = []
+            self._max_pressure = 0
+            self._any_input = bool(self._held)
+
+    def close(self) -> None:
+        self.backend.close()
+
+
+# ---------------------------------------------------------------------------
 # Session state — what the AI sees each cycle
 # ---------------------------------------------------------------------------
 
@@ -287,6 +528,10 @@ class SessionState:
     energy: str = "low"
     active_clips: list = field(default_factory=list)
     last_actions: list = field(default_factory=list)
+    # Rolling summary of what the human just played on the K-Board (listening
+    # mode). Empty when nothing was played since the last decision. The Listener
+    # (KBoardListener) writes this each cycle; the agent reads it from the state.
+    user_input: str = ""
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
@@ -384,6 +629,8 @@ Your toolkit is the Force's 8x8 clip matrix plus track stops and section labels.
 Within each track, scene rows progress in energy: 0-1 sparse, 2-3 medium, 4-5 full, 6-7 climactic.
 
 You also control a Sequential Pro 3 — a mono analog lead/bass voice — via set_pro3_param. Use it to shape timbre over time: open the filter (cutoff) and add resonance on a build, close it down on a breakdown, lengthen release for tails. Treat these as gradual gestures, not abrupt jumps, and let them track the arrangement energy you set.
+
+A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
 
 Make musical, restrained decisions. Don't fire 8 things at once. Build energy gradually. A good DJ set spends 4-8 bars in each state before changing. Use stops as much as launches — silence is a tool. Always announce your section and current energy level via set_section so the next decision has context.
 
@@ -515,8 +762,14 @@ async def loop_ai(
     agent: MusicAgent,
     decision_interval_bars: int = DECISION_INTERVAL_BARS,
     pro3: "Pro3Controller | None" = None,
+    kboard: "KBoardListener | None" = None,
 ) -> None:
-    """Claude-driven decisions every decision_interval_bars bars."""
+    """Claude-driven decisions every decision_interval_bars bars.
+
+    If a `kboard` listener is connected, its rolling summary of what the human
+    just played is copied into `state.user_input` right before each decision so
+    the agent can respond to it, then cleared so the next window starts fresh.
+    """
     state = SessionState(bpm=clock.bpm, bar=0, bars_since_change=0)
     print(
         f"AI mode @ {clock.bpm} BPM, decisions every {decision_interval_bars} bars. Ctrl-C to stop."
@@ -527,6 +780,11 @@ async def loop_ai(
         state.bar = int(clock.bar)
         state.bars_since_change += decision_interval_bars
 
+        if kboard is not None:
+            state.user_input = kboard.summary()
+            if state.user_input:
+                print(f"  ♪ K-Board: {state.user_input}")
+
         print(
             f"\n--- bar {state.bar} | section={state.section} energy={state.energy} ---"
         )
@@ -536,6 +794,10 @@ async def loop_ai(
         except Exception as e:
             print(f"  ⚠ Agent error: {e}")
             continue
+
+        # Start the next listening window fresh once the agent has seen this one.
+        if kboard is not None:
+            kboard.clear()
 
         for action in actions:
             execute_action(action, force, state, pro3)
@@ -596,14 +858,26 @@ def cmd_ai(bpm: float | None = None):
     except RuntimeError as e:
         print(f"Note: Pro 3 not connected, parameter control disabled. ({e})")
 
+    # The K-Board is optional too: without it the loop just runs with an empty
+    # user_input (the AI leads). When present, run it in listening mode.
+    kboard = None
     try:
-        asyncio.run(loop_ai(force, clock, agent, config.decision_interval_bars, pro3))
+        kboard = KBoardListener(MidoInputBackend.from_hint(config.kboard_port_hint))
+    except RuntimeError as e:
+        print(f"Note: K-Board not connected, listening mode disabled. ({e})")
+
+    try:
+        asyncio.run(
+            loop_ai(force, clock, agent, config.decision_interval_bars, pro3, kboard)
+        )
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
         force.close()
         if pro3 is not None:
             pro3.close()
+        if kboard is not None:
+            kboard.close()
 
 
 if __name__ == "__main__":

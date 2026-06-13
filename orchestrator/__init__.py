@@ -44,6 +44,9 @@ from .config import (
     PRO3_CC,
     PRO3_CHANNEL,
     PRO3_PORT_HINT,
+    PROPHET6_CC,
+    PROPHET6_CHANNEL,
+    PROPHET6_PORT_HINT,
     Config,
 )
 from .devices.force import ForceController
@@ -51,6 +54,7 @@ from .devices.kboard import KBoardListener, describe_chord, note_name
 from .devices.mpc import MpcController
 from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
+from .devices.prophet6 import Prophet6Controller
 from .main import app, cmd_ai, cmd_list_ports, cmd_random
 from .midi import (
     FakeMidiBackend,
@@ -85,6 +89,9 @@ __all__ = [
     "PRO2_PORT_HINT",
     "PRO2_CHANNEL",
     "PRO2_CC",
+    "PROPHET6_PORT_HINT",
+    "PROPHET6_CHANNEL",
+    "PROPHET6_CC",
     "KBOARD_PORT_HINT",
     "KBOARD_INPUT_WINDOW",
     "KBOARD_MODE",
@@ -110,6 +117,7 @@ __all__ = [
     "MpcController",
     "Pro2Controller",
     "Pro3Controller",
+    "Prophet6Controller",
     "KBoardListener",
     "note_name",
     "describe_chord",

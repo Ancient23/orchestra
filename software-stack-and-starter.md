@@ -100,6 +100,7 @@ orchestrator/
     ├── mpc.py         # Akai MPC Live 2 (second clip/sequence grid, B23)
     ├── pro3.py        # Sequential Pro 3 (CC + note forward)
     ├── pro2.py        # Sequential Pro 2 (second mono/paraphonic voice — notes + CC, B24)
+    ├── prophet6.py    # Sequential Prophet-6 (polyphonic chord/pad voice — chords + CC, B25)
     └── kboard.py      # K-Board Pro 4 listener/performance handler
                        # (volca.py / prodj.py / ... arrive later in Stage 2/3)
 ```

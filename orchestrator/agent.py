@@ -11,6 +11,7 @@ from .devices.kboard import KBoardListener
 from .devices.mpc import MpcController
 from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
+from .devices.prophet6 import Prophet6Controller
 from .state import SessionState
 from .tools import SYSTEM_PROMPT, TOOLS
 
@@ -86,6 +87,7 @@ def execute_action(
     kboard: "KBoardListener | None" = None,
     mpc: "MpcController | None" = None,
     pro2: "Pro2Controller | None" = None,
+    prophet6: "Prophet6Controller | None" = None,
 ) -> None:
     tool = action["tool"]
     inp = action["input"]
@@ -142,6 +144,32 @@ def execute_action(
         else:
             print(f"  ⚠ set_pro2_param ignored — no Pro 2 connected ({inp})")
 
+    elif tool == "play_prophet6_chord":
+        notes = list(inp["notes"])
+        velocity = inp.get("velocity", 100)
+        if prophet6 is not None:
+            prophet6.play_chord(notes, velocity)
+        else:
+            print(f"  ⚠ play_prophet6_chord ignored — no Prophet-6 connected ({inp})")
+        # Track the held chord regardless so the next decision sees the harmony
+        # (poly voice → a list of notes; calling again replaces the held chord).
+        state.prophet6_notes = notes
+
+    elif tool == "play_prophet6_note":
+        note = inp["note"]
+        velocity = inp.get("velocity", 100)
+        if prophet6 is not None:
+            prophet6.play_note(note, velocity)
+        else:
+            print(f"  ⚠ play_prophet6_note ignored — no Prophet-6 connected ({inp})")
+        state.prophet6_notes = [note]
+
+    elif tool == "set_prophet6_param":
+        if prophet6 is not None:
+            prophet6.set_param(inp["param"], inp["value"])
+        else:
+            print(f"  ⚠ set_prophet6_param ignored — no Prophet-6 connected ({inp})")
+
     elif tool == "set_performance_target":
         target = inp["target"]
         if target not in PERFORMANCE_TARGETS:
@@ -182,6 +210,7 @@ async def loop_ai(
     kboard: "KBoardListener | None" = None,
     mpc: "MpcController | None" = None,
     pro2: "Pro2Controller | None" = None,
+    prophet6: "Prophet6Controller | None" = None,
 ) -> None:
     """Claude-driven decisions every decision_interval_bars bars.
 
@@ -223,7 +252,7 @@ async def loop_ai(
             kboard.clear()
 
         for action in actions:
-            execute_action(action, force, state, pro3, kboard, mpc, pro2)
+            execute_action(action, force, state, pro3, kboard, mpc, pro2, prophet6)
 
         if actions:
             state.bars_since_change = 0

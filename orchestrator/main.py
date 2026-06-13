@@ -33,6 +33,7 @@ from .devices.kboard import KBoardListener
 from .devices.mpc import MpcController
 from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
+from .devices.prophet6 import Prophet6Controller
 from .midi import MidoBackend, MidoInputBackend
 
 app = typer.Typer(no_args_is_help=True)
@@ -121,6 +122,19 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
     except RuntimeError as e:
         print(f"Note: Pro 2 not connected, Pro 2 voice disabled. ({e})")
 
+    # The Prophet-6 is optional too (Stage 2 polyphonic chord/pad voice): if its
+    # MIDI port isn't present, run without it and let play_prophet6_chord /
+    # play_prophet6_note / set_prophet6_param degrade to a warning rather than
+    # failing to start.
+    prophet6 = None
+    try:
+        prophet6 = Prophet6Controller(
+            MidoBackend.from_hint(config.prophet6_port_hint),
+            channel=config.prophet6_channel,
+        )
+    except RuntimeError as e:
+        print(f"Note: Prophet-6 not connected, Prophet-6 voice disabled. ({e})")
+
     # The K-Board is optional too: without it the loop just runs with an empty
     # user_input (the AI leads). When present, run it in the configured mode
     # (default "listening"; "performance" forwards notes to a target synth).
@@ -157,6 +171,7 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
                 kboard,
                 mpc,
                 pro2,
+                prophet6,
             )
         )
     except KeyboardInterrupt:
@@ -171,3 +186,5 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
             mpc.close()
         if pro2 is not None:
             pro2.close()
+        if prophet6 is not None:
+            prophet6.close()

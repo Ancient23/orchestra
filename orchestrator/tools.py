@@ -5,7 +5,7 @@ Tool definitions are organized by device; the executor that runs them lives in
 vocabulary always matches what the controllers actually accept.
 """
 
-from .config import PERFORMANCE_TARGETS, PRO2_CC, PRO3_CC
+from .config import PERFORMANCE_TARGETS, PRO2_CC, PRO3_CC, PROPHET6_CC
 
 TOOLS = [
     {
@@ -132,6 +132,76 @@ TOOLS = [
         },
     },
     {
+        "name": "play_prophet6_chord",
+        "description": (
+            "Play a CHORD on the Sequential Prophet-6 — the rig's ONLY true "
+            "polyphonic voice, the chord/pad instrument. Pass a list of 2+ MIDI "
+            "note numbers (0-127, middle C = 60) and one velocity (0-127) applied "
+            "to every voice; all notes sound at once. This is the Prophet-6's main "
+            "job: hold lush chords and pads UNDER the mono Pro 3/Pro 2 lines and "
+            "the Force/MPC arrangement — e.g. a sustained Cm9 pad while the Pro 3 "
+            "plays the bassline. Voice chords in a comfortable register (rootless "
+            "or open voicings sit better under a busy mix). The chord sustains "
+            "until you change it; calling this again replaces the held chord."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "notes": {
+                    "type": "array",
+                    "items": {"type": "integer", "minimum": 0, "maximum": 127},
+                    "minItems": 1,
+                    "description": "MIDI note numbers to sound together (the chord voices).",
+                },
+                "velocity": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["notes"],
+        },
+    },
+    {
+        "name": "play_prophet6_note",
+        "description": (
+            "Play a SINGLE note on the Sequential Prophet-6 (the polyphonic "
+            "chord/pad voice). Use play_prophet6_chord for chords/pads — this is "
+            "for the occasional single sustained note or a top-line voiced on the "
+            "poly synth. Send a MIDI note number (0-127, middle C = 60) and "
+            "velocity (0-127). The note sustains until you change the Prophet-6's "
+            "notes."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "note": {"type": "integer", "minimum": 0, "maximum": 127},
+                "velocity": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["note"],
+        },
+    },
+    {
+        "name": "set_prophet6_param",
+        "description": (
+            "Set a synth parameter on the Sequential Prophet-6 (the polyphonic "
+            "chord/pad voice) via MIDI CC. Value is 0-127. Same params as the "
+            "Pro 3/Pro 2: cutoff (filter brightness), resonance, env_amount "
+            "(filter envelope depth), attack, decay, release, lfo_rate, "
+            "lfo_amount. Use it to shape the pad over time — open the filter and "
+            "lengthen the release to swell a pad into a build, close it down on a "
+            "breakdown. Move parameters gradually for musical gestures rather "
+            "than jumping to extremes."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "param": {
+                    "type": "string",
+                    "enum": sorted(PROPHET6_CC),
+                },
+                "value": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["param", "value"],
+        },
+    },
+    {
         "name": "set_performance_target",
         "description": (
             "Choose which synth the human's K-Board playing is routed to in performance mode. "
@@ -193,6 +263,8 @@ You also control an Akai MPC Live 2 — a second pattern source alongside the Fo
 You also control a Sequential Pro 3 — a mono analog lead/bass voice — via set_pro3_param. Use it to shape timbre over time: open the filter (cutoff) and add resonance on a build, close it down on a breakdown, lengthen release for tails. Treat these as gradual gestures, not abrupt jumps, and let them track the arrangement energy you set.
 
 You also control a Sequential Pro 2 — a SECOND mono/paraphonic voice alongside the Pro 3 — via play_pro2_note (play pitched notes) and set_pro2_param (shape timbre, same params as the Pro 3). The Pro 2 plays melodic content directly: give it its own role rather than doubling the Pro 3 (e.g. Pro 3 = bass, Pro 2 = a counter-melody, arp, or chord stab). Voice it distinctly from the Pro 3 with set_pro2_param.
+
+You also control a Sequential Prophet-6 — the rig's ONLY true polyphonic voice, the chord/pad instrument — via play_prophet6_chord (sound a chord: a list of notes at once), play_prophet6_note (a single sustained note), and set_prophet6_param (shape the pad, same params as the Pro 3/Pro 2). This is where harmony lives: hold lush chords and pads UNDER the mono Pro 3/Pro 2 lines and the Force/MPC arrangement (e.g. a sustained Cm9 pad while the Pro 3 plays the bassline and the Pro 2 a counter-melody). Don't waste the only poly voice on single notes the mono synths could play — give it the chords. Voice chords musically (open/rootless voicings sit better under a busy mix), swell pads with set_prophet6_param (open the filter, lengthen the release) on builds and close them on breakdowns. The held chord sustains until you change it.
 
 A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
 

@@ -22,6 +22,12 @@ class SessionState:
     # to play, or None when it has been silenced. Mono voice → at most one note;
     # echoed in state so the next decision sees what the Pro 2 is currently doing.
     pro2_note: int | None = None
+    # The MIDI notes the Prophet-6 (polyphonic chord/pad voice, B25) is currently
+    # holding. Unlike the mono Pro 2, the Prophet-6 is the rig's only true poly
+    # voice, so this is a LIST (a chord = many notes at once). Empty when it has
+    # been silenced. Echoed in state so the next decision sees what chord/pad the
+    # Prophet-6 is currently sustaining.
+    prophet6_notes: list = field(default_factory=list)
     last_actions: list = field(default_factory=list)
     # Rolling summary of what the human just played on the K-Board (listening
     # mode). Empty when nothing was played since the last decision. The Listener

@@ -97,6 +97,30 @@ MPC_STOP_BASE_NOTE = 100  # note 100 = stop track 0; same convention as Force
 PRO2_PORT_HINT = "Pro 2"  # substring match on the Pro 2's MIDI port name
 PRO2_CHANNEL = 1  # 0-indexed: MIDI channel 2 (distinct from the Pro 3's ch 1)
 
+# --- Sequential Prophet-6 (Stage 2 — the ONLY true polyphonic voice) -------
+# The Prophet-6 joins at Stage 2 as the rig's only genuinely POLYPHONIC voice —
+# the chord/pad instrument (wiring guide §Stage 2: "Polyphonic chord/pad voice
+# (only true poly)"). Like the Pro 2 it is driven entirely over MIDI (mioXM DIN
+# Out 3 → Prophet-6 MIDI In — it has no CV) and exposes BOTH a note-output path
+# AND a CC path: but unlike the mono Pro 2/Pro 3 it can sound MANY notes at once,
+# so its note path plays CHORDS (one note_on per voice on a single channel) as
+# well as single notes. Its receive channel is the Prophet-6's global MIDI
+# channel; the default here is channel 3 (0-indexed 2), DISTINCT from the Pro 3's
+# ch 1 and the Pro 2's ch 2 so all three Sequential synths are addressed
+# independently over the mioXM (each gets its own DIN port too). The wiring guide
+# §Stage 2 step 3 says "Prophet-6: poly mode, receive channel match" — set the
+# Prophet-6's receive channel == what mioXM DIN Out 3 transmits, and put it in
+# POLY mode so chords sound (see hardware_checklist).
+#
+# PROPHET6_CC mirrors PRO3_CC / PRO2_CC's friendly-name → CC layout (the
+# Prophet-6 is a Sequential analog synth that honors the same MIDI-standard
+# sound-controller CCs — 74 "Brightness", 71 "Harmonic Content" — with a coherent
+# guess for the rest). EVERY number here must be confirmed against the real
+# Prophet-6 (MIDI/NRPN table in its manual / Global settings) before a studio
+# session — see hardware_checklist.
+PROPHET6_PORT_HINT = "Prophet"  # substring match on the Prophet-6's MIDI port name
+PROPHET6_CHANNEL = 2  # 0-indexed: MIDI channel 3 (distinct from Pro 3 ch1 / Pro 2 ch2)
+
 PRO3_CC = {
     "cutoff": 74,  # MIDI-standard Brightness (Pro 3 Filter 1 cutoff)
     "resonance": 71,  # MIDI-standard Harmonic Content (Pro 3 Filter 1 resonance)
@@ -122,6 +146,21 @@ PRO2_CC = {
     "lfo_amount": 77,  # LFO 1 amount to destination
 }
 
+# Prophet-6 parameter → CC map. Same friendly names / standard sound-controller
+# CCs as PRO3_CC / PRO2_CC (all three are Sequential analog synths); kept as its
+# own dict so the synths can diverge once confirmed against each hardware's MIDI
+# table.
+PROPHET6_CC = {
+    "cutoff": 74,  # MIDI-standard Brightness (Prophet-6 low-pass filter cutoff)
+    "resonance": 71,  # MIDI-standard Harmonic Content (filter resonance)
+    "env_amount": 47,  # Filter envelope amount
+    "attack": 73,  # MIDI-standard Attack Time (amp/filter env attack)
+    "decay": 75,  # Decay time
+    "release": 72,  # MIDI-standard Release Time
+    "lfo_rate": 76,  # LFO frequency / rate
+    "lfo_amount": 77,  # LFO amount to destination
+}
+
 
 @dataclass
 class Config:
@@ -141,6 +180,8 @@ class Config:
     pro3_channel: int = PRO3_CHANNEL
     pro2_port_hint: str = PRO2_PORT_HINT
     pro2_channel: int = PRO2_CHANNEL
+    prophet6_port_hint: str = PROPHET6_PORT_HINT
+    prophet6_channel: int = PROPHET6_CHANNEL
     kboard_port_hint: str = KBOARD_PORT_HINT
     kboard_mode: str = KBOARD_MODE
     performance_target: str = PERFORMANCE_TARGET
@@ -177,6 +218,12 @@ class Config:
             pro3_channel=int(env.get("ORCH_PRO3_CHANNEL", defaults.pro3_channel)),
             pro2_port_hint=env.get("ORCH_PRO2_PORT_HINT", defaults.pro2_port_hint),
             pro2_channel=int(env.get("ORCH_PRO2_CHANNEL", defaults.pro2_channel)),
+            prophet6_port_hint=env.get(
+                "ORCH_PROPHET6_PORT_HINT", defaults.prophet6_port_hint
+            ),
+            prophet6_channel=int(
+                env.get("ORCH_PROPHET6_CHANNEL", defaults.prophet6_channel)
+            ),
             kboard_port_hint=env.get(
                 "ORCH_KBOARD_PORT_HINT", defaults.kboard_port_hint
             ),

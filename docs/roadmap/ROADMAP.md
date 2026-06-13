@@ -107,6 +107,37 @@ A batch is *actionable* when `status: pending` and every `depends_on` is `done`.
   next and, for conductor, the zone→gesture mapping.
 - **Options to present:** (a) Performance mode next; (b) Conductor mode next + zone map;
   (c) Listening-only for now, revisit at Stage 2. `depends_on: [B11]`.
+- **Resolved 2026-06-13:** human answered **(a) Performance mode** — K-Board notes pass
+  through to an AI-selected/voiced synth while the AI plays the rest of the rig around them.
+  Implemented as B13.
+
+#### B13 — K-Board performance mode
+- **Scope:** Add a runtime K-Board mode — `listening` | `performance` — defaulting to
+  `listening` so B11 behavior is unchanged. In `performance` mode, forward incoming
+  note-on / note-off (and pitch-bend / channel-aftertouch, which are cheap) from the K-Board
+  input straight to the MIDI **output** of the AI-selected target synth. The forward happens
+  inside the K-Board input callback (`KBoardListener._on_message`), NOT on the 8-bar decision
+  cycle, so playing stays low-latency. Listening-mode summarization keeps running in parallel:
+  the orchestrator still observes what the human played (so the AI can react around them) even
+  while passing the notes through. Add a `Pro3Controller` note-output path (currently it only
+  emits CC for `set_pro3_param`) on the Pro 3's receive channel. Add an AI tool
+  `set_performance_target` whose enum is the MIDI-controllable target synths the AI may route
+  the human to — Stage 1 has only `pro3` — so the AI curates which voice the human plays; wire
+  it into `execute_action` and the system prompt (the AI picks/voices the target, e.g. opens
+  the Pro 3 filter for a lead). Mode + initial target are selectable via config/CLI
+  (`ORCH_KBOARD_MODE`, default `listening`; an initial target setting defaulting to `pro3`).
+  Stay single-file (the package split is B20).
+- **Acceptance:** tests with `FakeMidiInputBackend` + `FakeMidiBackend` assert: in performance
+  mode a fed `note_on` / `note_off` is forwarded to the target synth's output on the correct
+  channel (and the same for pitch-bend / aftertouch if forwarded); in listening mode the same
+  fed events are NOT forwarded (only summarized — B11 behavior intact); `set_performance_target`
+  validates the target against the enum and re-routes; switching target re-routes subsequent
+  notes to the new synth's output. **hardware_checklist:** confirm K-Board → Pro 3 MIDI note
+  routing and that the Pro 3 actually sounds from received MIDI notes — its Stage-1 pitch path
+  is CV/Gate from the Force (wiring guide §Stage 1: Force CV/Gate Out 1→Pro 3 CV In 1 pitch,
+  Out 2→gate), and the Pro 3 USB-B MIDI port is currently used only for parameter CC, so verify
+  which channel/path the passthrough should use (Pro 3 global receive channel = PRO3_CHANNEL /
+  ORCH_PRO3_CHANNEL) and that MIDI note-in is enabled rather than only CV/Gate. `depends_on: [B11]`.
 
 ### Phase 2 — Stage 2 (multi-source studio)
 
@@ -114,7 +145,7 @@ A batch is *actionable* when `status: pending` and every `depends_on` is `done`.
 - **Scope:** Per software-stack layout: `__main__.py`, `clock.py`, `state.py`, `agent.py`,
   `tools.py`, `devices/{force,pro3,kboard}.py`. Behavior identical; CLI unchanged.
 - **Acceptance:** all existing tests pass unchanged; `uv run python -m orchestrator list-ports`
-  works. `depends_on: [B10, B11]`.
+  works. `depends_on: [B10, B11, B13]` (the split must also capture the performance-mode code).
 
 #### B21 — GATE (decision): function-shape vs agent-shape fork
 - **gate: decision.** PRD §"function shape vs agent shape" says re-evaluate at Stage 2. Present

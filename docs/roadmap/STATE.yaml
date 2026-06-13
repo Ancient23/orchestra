@@ -6,8 +6,8 @@
 
 status:
   phase: "1 — Stage 1 completion"
-  cursor: B12              # next batch the loop should attempt (a decision gate)
-  last_sentinel: HUMAN_GATE  # set by the most recent iteration
+  cursor: B13              # next batch the loop should attempt (K-Board performance mode)
+  last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -37,13 +37,17 @@ batches:
     depends_on: [B00]
   - id: B12
     title: "GATE(decision): K-Board mode strategy"
-    status: blocked
+    status: done          # human answered (a) Performance mode — see gates: below
     gate: decision
+    depends_on: [B11]
+  - id: B13
+    title: K-Board performance mode
+    status: pending
     depends_on: [B11]
   - id: B20
     title: Split single file into orchestrator/ package
     status: pending
-    depends_on: [B10, B11]
+    depends_on: [B10, B11, B13]
   - id: B21
     title: "GATE(decision): function-shape vs agent-shape fork"
     status: pending
@@ -123,7 +127,13 @@ gates:
   - batch: B12
     title: "K-Board mode strategy — which mode do we build next?"
     raised: 2026-06-13
-    status: open
+    status: resolved          # human answered; no longer blocking
+    answered: 2026-06-13
+    decision: "(a) Performance mode"
+    answer: |
+      (a) PERFORMANCE MODE. The human's K-Board notes pass through to a synth the
+      AI has selected/voiced (Stage 1: the Pro 3), and the AI orchestrates the rest
+      of the rig around them. Implemented as batch B13 (depends_on [B11]).
     question: |
       DECISION NEEDED — B12: How should the K-Board Pro 4 drive the orchestrator next?
 

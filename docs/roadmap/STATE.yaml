@@ -6,8 +6,8 @@
 
 status:
   phase: "1 — Stage 1 completion"
-  cursor: B21              # next batch the loop should attempt (GATE: function-shape vs agent-shape fork)
-  last_sentinel: CONTINUE  # set by the most recent iteration
+  cursor: B21              # STAYS at B21 — blocked on a human answer to the function-vs-agent gate
+  last_sentinel: HUMAN_GATE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -50,7 +50,7 @@ batches:
     depends_on: [B10, B11, B13]
   - id: B21
     title: "GATE(decision): function-shape vs agent-shape fork"
-    status: pending
+    status: blocked
     gate: decision
     depends_on: [B20]
   - id: B22
@@ -179,6 +179,77 @@ gates:
         label: "Conductor mode next — key zones map to AI gestures. REQUIRES a key-zone -> gesture mapping in your answer."
       - id: c
         label: "Listening-only for now — keep B11 as-is, revisit performance/conductor at Stage 2."
+
+  - batch: B21
+    title: "Function-shape vs agent-shape fork — how does Claude drive each 8-bar cycle?"
+    raised: 2026-06-13
+    status: open              # awaiting a human answer; B21 is blocked
+    question: |
+      DECISION NEEDED — B21: How should Claude drive each 8-bar cycle from here on?
+      (PRD §"Key architectural decision: function shape vs agent shape" — re-evaluate at Stage 2.)
+
+      This is the single most consequential architectural fork in the project. Both shapes
+      are valid and ship different musical products; pick a direction before Stage 2 device
+      work (B22+) builds on top of it. You can decide without re-reading the code:
+
+      WHAT WE HAVE TODAY — FUNCTION SHAPE (what Stage 1 already does):
+        - One `client.messages.create` call per 8-bar cycle, fixed tool set, returns 1–3
+          actions, the executor runs them. Claude is a function the script calls.
+        - ~800ms latency per cycle. A few cents per cycle at Opus pricing with prompt
+          caching — well under a dollar an hour.
+        - Auth: API key via ANTHROPIC_API_KEY.
+        - Predictable, debuggable, simple. Each cycle is single-shot: Claude sees a snapshot
+          of state, decides once, emits actions. No reading files, no multi-step reasoning,
+          no memory across cycles beyond what we serialize into the snapshot.
+
+      THE ALTERNATIVE — AGENT SHAPE (Claude Agent SDK, opt in only if a trigger hits):
+        - Each 8-bar cycle triggers a Claude Agent SDK session. Inside the cycle Claude can
+          read files (setlist, song structure), query state via tools, reason in steps, and
+          plan ahead before emitting actions.
+        - Higher latency budget (~3–10s per cycle) — still fits a 15s window at 124 BPM.
+        - Auth: can ride on a Claude.ai subscription via OAuth (no per-call API billing, but
+          coupled to subscription rate limits) instead of a metered API key.
+        - Less predictable per cycle, capable of richer, more deliberate behavior. Adds
+          ceremony the single-shot loop does not need today.
+
+      THE FOUR TRIGGERS the PRD says justify switching to agent shape — the question is
+      whether ANY of these now apply (i.e. is there concrete need, not just "might be nice"):
+        1. SETLIST AWARENESS — the AI knows it's playing a planned ~60-minute set with an
+           arc, not just reacting bar-to-bar.
+        2. K-BOARD LISTENING-HISTORY REASONING — decisions informed by a rolling window of
+           what the human played, not a single snapshot (e.g. "user has held sustained low
+           chords for 32 bars → deep mood, build slowly"). B11 today only summarizes a short
+           snapshot into state.user_input; this trigger wants reasoning over history.
+        3. PLANNING AHEAD beyond the current 8 bars (e.g. "16 bars into a drop, breakdown in
+           8 bars → plan the transition now").
+        4. CONDUCTOR-MODE multi-tool GESTURES — a single K-Board keypress firing a complex,
+           multi-tool gesture. (Note: B12 was answered "performance mode"; conductor mode was
+           explicitly DEFERRED to Stage 2, so this trigger is dormant unless you now want it.)
+
+      The PRD default: stay function shape until at least one trigger genuinely hits; don't
+      pre-build the agent shape as ceremony. All agent-shape work (and all of B22+ that would
+      sit on top of it) is deferred behind your answer here.
+
+      Please answer with exactly one of (a), (b), or (c):
+        (a) STAY FUNCTION-SHAPE for now — none of the four triggers genuinely applies yet;
+            keep the one-call-per-cycle loop and revisit this fork later.
+        (b) ADOPT AGENT-SHAPE — move to the Claude Agent SDK session-per-cycle model. If you
+            pick (b), please name WHICH trigger(s) drive it (1 setlist / 2 K-Board history /
+            3 planning ahead / 4 conductor gestures) and whether to use Claude.ai
+            subscription OAuth or stay on the ANTHROPIC_API_KEY, so the implementation batch
+            can target the real need rather than building the whole SDK surface speculatively.
+        (c) HYBRID / PARTIAL — keep function-shape as the default per-cycle driver but add ONE
+            narrow agent-shaped capability behind a flag for a specific trigger (e.g. an
+            occasional "planning" pass that reads a setlist file every N bars, or a separate
+            history-reasoning step), leaving the fast 8-bar loop untouched. If you pick (c),
+            name the single capability + trigger so it can be scoped tightly.
+    options:
+      - id: a
+        label: "Stay function-shape for now — no trigger genuinely applies yet; keep one client.messages.create per 8-bar cycle and revisit the fork later."
+      - id: b
+        label: "Adopt agent-shape — Claude Agent SDK session per cycle. REQUIRES naming which of the four triggers drive it (1 setlist / 2 K-Board history / 3 planning ahead / 4 conductor gestures) and API-key vs Claude.ai OAuth auth."
+      - id: c
+        label: "Hybrid/partial — keep function-shape as the fast per-cycle driver, add ONE narrow agent-shaped capability behind a flag for a specific trigger. REQUIRES naming the single capability + trigger."
 
 # Things the loop implemented + mock-tested in code but that only a human with the physical
 # rig can confirm. NOT blockers — handed over at the end for an in-studio session.

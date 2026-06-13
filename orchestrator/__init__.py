@@ -21,6 +21,7 @@ from .clock import BarClock, LinkClock, make_clock
 from .config import (
     CLOCK_KINDS,
     DECISION_INTERVAL_BARS,
+    DECISION_TIMEOUT_S,
     DEFAULT_BPM,
     DEFAULT_CLOCK,
     DEFAULT_VOICE_ASSIGNMENTS,
@@ -85,6 +86,7 @@ __all__ = [
     # config
     "MODEL",
     "DECISION_INTERVAL_BARS",
+    "DECISION_TIMEOUT_S",
     "DEFAULT_BPM",
     "CLOCK_KINDS",
     "DEFAULT_CLOCK",

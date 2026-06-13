@@ -5,9 +5,9 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "3 — Stage 3 (Volca texture palette) COMPLETE → next is Stage 4 (Toraiz Squid)"
-  cursor: B40              # B32 (texture-palette prompt/tool-description pass, deps [B30]) done → COMPLETES Stage 3 software. B40 is a GATE(input) (Squid SysEx implementation chart, deps [B31] done) — a worker must SURFACE the request and STOP, not invent the format. ALSO independently actionable: B60 (deps [B02]), B61-gate (deps [B26]).
-  last_sentinel: CONTINUE  # set by the most recent iteration
+  phase: "3 — Stage 3 (Volca texture palette) COMPLETE; B60 (live failure-mode handling) done out of order → next is Stage 4 (Toraiz Squid), still blocked on the B40 input gate"
+  cursor: B40              # B60 (live failure-mode handling, deps [B02]) taken OUT OF ORDER and done — cursor intentionally LEFT at B40, the next thing to attempt. B40 is a GATE(input) (Squid SysEx implementation chart, deps [B31] done) — a worker must SURFACE the request and STOP, not invent the format. The ONLY remaining actionable work is now two gates: B40 (Squid input) and B61 (web-UI decision, deps [B26]); B62 sits behind B61.
+  last_sentinel: CONTINUE  # this iteration completed B60 (a non-gate batch); the NEXT attempt hits the B40 input gate (no non-gate work remains)
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -108,7 +108,7 @@ batches:
     depends_on: [B50]
   - id: B60
     title: Live failure-mode handling
-    status: pending
+    status: done          # taken out of order (deps [B02] satisfied); cursor left at B40
     depends_on: [B02]
   - id: B61
     title: "GATE(decision): web UI go/no-go"

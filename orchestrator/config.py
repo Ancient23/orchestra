@@ -16,6 +16,15 @@ MODEL = "claude-opus-4-8"
 DECISION_INTERVAL_BARS = 8
 DEFAULT_BPM = 124.0
 
+# Live failure-mode handling (B60). A decision must never block the set past its
+# cycle: DECISION_TIMEOUT_S is a hard watchdog on the Claude call (passed to the
+# SDK as a per-request timeout AND enforced with asyncio.wait_for, since the SDK
+# auto-retries some errors and could otherwise exceed this). At 124 BPM an 8-bar
+# cycle is ~15.5s, so the default 8s leaves comfortable headroom for the executor
+# to still run within the window. On timeout/error the agent falls back (replays
+# the cached prior decision, or a safe no-op) rather than only skipping.
+DECISION_TIMEOUT_S = 8.0
+
 # Bar-clock source (B22). "manual" is the self-contained monotonic BarClock and
 # stays the default; "link" is the Ableton Link clock (LinkClock), which needs
 # the optional `aalink` dependency (`uv pip install 'orchestra[link]'`).
@@ -320,6 +329,7 @@ class Config:
 
     model: str = MODEL
     decision_interval_bars: int = DECISION_INTERVAL_BARS
+    decision_timeout_s: float = DECISION_TIMEOUT_S
     bpm: float = DEFAULT_BPM
     clock: str = DEFAULT_CLOCK
     force_port_hint: str = FORCE_PORT_HINT
@@ -358,6 +368,9 @@ class Config:
             model=env.get("ORCH_MODEL", defaults.model),
             decision_interval_bars=int(
                 env.get("ORCH_DECISION_INTERVAL_BARS", defaults.decision_interval_bars)
+            ),
+            decision_timeout_s=float(
+                env.get("ORCH_DECISION_TIMEOUT_S", defaults.decision_timeout_s)
             ),
             bpm=float(env.get("ORCH_BPM", defaults.bpm)),
             clock=env.get("ORCH_CLOCK", defaults.clock),

@@ -1,5 +1,6 @@
 """Agent — the Claude decision loop, the action executor, and the run loops."""
 
+import asyncio
 import random
 
 from anthropic import AsyncAnthropic
@@ -35,6 +36,12 @@ class MusicAgent:
         """
         self.config = config or Config()
         self.client = client
+        # B60 live failure-mode handling: the last decision the AI actually
+        # made (the parsed action list of the most recent SUCCESSFUL call).
+        # On a timeout/error mid-set we replay this rather than only skipping,
+        # so the set keeps doing whatever it was last asked to do. Empty until
+        # the first successful decision; an empty fallback is the safe no-op.
+        self.last_decision: list[dict] = []
 
     def _ensure_client(self):
         # Lazy real-client construction: only when no client was injected and we
@@ -43,46 +50,92 @@ class MusicAgent:
             self.client = AsyncAnthropic()
         return self.client
 
+    @staticmethod
+    def _log_decision_input(state: SessionState) -> None:
+        """Structured log of the EXACT state Claude saw when it decided (B60).
+
+        Directly serves PRD goal #4 (debuggable/inspectable): "When something
+        goes wrong I should be able to see what state Claude was looking at when
+        it made the decision." One greppable single-line marker followed by the
+        verbatim serialized SessionState — the same bytes sent in the request.
+        """
+        print(f"  ⟐ DECISION_INPUT bar={state.bar} state={state.to_json()}")
+
     async def decide(self, state: SessionState) -> list[dict]:
+        # B60: log the exact state Claude is about to see, every cycle, before
+        # the call — so even a call that then times out/errors leaves a record
+        # of the decision input on the live print log.
+        self._log_decision_input(state)
+
         # Prompt caching: tools + system are byte-identical every cycle, so put a
         # cache_control breakpoint on the (last) system block. Render order is
         # tools -> system -> messages, so this caches tools + system together;
         # only the per-cycle state in the user turn stays uncached. The volatile
         # state goes after the breakpoint, never in the cached prefix.
+        #
+        # B60 watchdog: a decision must never block the set past its cycle. We
+        # bound the call two ways — a per-request SDK timeout AND an outer
+        # asyncio.wait_for — because the SDK auto-retries some errors (429/5xx),
+        # which could otherwise stack up well past decision_timeout_s.
+        timeout_s = self.config.decision_timeout_s
         try:
-            message = await self._ensure_client().messages.create(
-                model=self.config.model,
-                max_tokens=1024,
-                system=[
-                    {
-                        "type": "text",
-                        "text": SYSTEM_PROMPT,
-                        "cache_control": {"type": "ephemeral"},
-                    }
-                ],
-                tools=TOOLS,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Current session state:\n```json\n{state.to_json()}\n```\n\n"
-                            "Make your next decision. Respond with 1-3 tool calls."
-                        ),
-                    }
-                ],
+            client = self._ensure_client()
+            # with_options sets a per-request timeout without mutating the client;
+            # guard it so injected fakes that lack with_options still work.
+            if hasattr(client, "with_options"):
+                client = client.with_options(timeout=timeout_s)
+            message = await asyncio.wait_for(
+                client.messages.create(
+                    model=self.config.model,
+                    max_tokens=1024,
+                    system=[
+                        {
+                            "type": "text",
+                            "text": SYSTEM_PROMPT,
+                            "cache_control": {"type": "ephemeral"},
+                        }
+                    ],
+                    tools=TOOLS,
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Current session state:\n```json\n{state.to_json()}\n```\n\n"
+                                "Make your next decision. Respond with 1-3 tool calls."
+                            ),
+                        }
+                    ],
+                ),
+                timeout=timeout_s,
             )
         except Exception as e:
-            # A failed decision must not kill the live set: skip this cycle.
-            # Returning [] means the loop executes no actions and leaves
-            # bars_since_change untouched (see loop_ai). The error path is
-            # handled here so the loop sees a uniform empty action list.
-            print(f"  ⚠ Agent decision failed, skipping cycle: {e}")
-            return []
+            # A failed/slow decision must not kill the live set. Rather than only
+            # skipping the cycle, fall back GRACEFULLY: replay the cached prior
+            # decision (self.last_decision) so the set keeps doing what it was
+            # last asked to do; if nothing has succeeded yet, the cached value is
+            # empty — a safe no-op. Either way the executor gets a uniform list.
+            kind = (
+                "timed out" if isinstance(e, asyncio.TimeoutError) else f"failed: {e}"
+            )
+            fallback = list(self.last_decision)
+            mode = (
+                f"replaying cached prior decision ({len(fallback)} action(s))"
+                if fallback
+                else "no cached decision yet — safe no-op"
+            )
+            print(f"  ⚠ Agent decision {kind} — {mode}")
+            return fallback
 
         actions = []
         for block in message.content:
             if block.type == "tool_use":
                 actions.append({"tool": block.name, "input": block.input})
+        # Cache only a SUCCESSFUL, non-empty decision as the fallback. A genuine
+        # "hold steady" (no tool calls) returns [] but must NOT overwrite a good
+        # cached decision — otherwise one quiet cycle would erase what we'd
+        # replay on the next failure.
+        if actions:
+            self.last_decision = actions
         return actions
 
 

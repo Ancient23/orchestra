@@ -23,7 +23,7 @@ Me. One person, one studio. An experiment to find out whether AI-driven hardware
 - **No web UI yet.** CLI first. Add a UI when state visualization actually matters in performance.
 - **No Ableton Live in the loop.** Pure-hardware orchestration is the cleaner architecture.
 - **No agent framework abstractions** (LangChain/LangGraph) at any stage. Anthropic Agent SDK is on the table later — see "function vs agent" below — but only if its specific shape pays off, not as ceremony.
-- **No tests at Stage 1.** The loop is live-hardware-dependent and unit tests for MIDI senders are mostly busywork. Revisit when reliability becomes a real concern.
+- **Tests are scoped to the I/O seam, not live hardware.** Originally Stage 1 had no tests (live-hardware-dependent; unit-testing MIDI senders felt like busywork). That's been revised: MIDI/CV/Link and the Anthropic client sit behind injectable backends, so a `FakeMidiBackend` + fake client let us assert on the exact bytes/requests with no gear and no paid API calls. This is the verification mechanism the autonomous implementation loop (`docs/roadmap/`) relies on. We still don't test live-hardware behavior in CI — that lives in the studio hardware-verification checklist.
 - **No local LLM at Stage 1–3.** Cloud Claude is the brain. Local models earn their keep at Stage 4–5 for specific tasks (pattern generation, audio analysis).
 
 ## Success criteria

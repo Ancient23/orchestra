@@ -1,0 +1,126 @@
+# Ground-truth status for the implementation roadmap.
+# Read by /drive-loop (inner command: drive-roadmap). Batch specs live in ROADMAP.md;
+# per-iteration log lives in JOURNAL.md. This file is the single source of truth for STATUS.
+#
+# A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
+
+status:
+  phase: "0 — Foundation"
+  cursor: B00              # next batch the loop should attempt
+  last_sentinel: null      # set by the most recent iteration
+  consecutive_failures: 0
+  updated: 2026-06-12
+
+# Per-batch status. actionable = (status: pending) AND all depends_on are done.
+# Gate batches are implemented as: worker emits HUMAN_GATE, sets status: blocked,
+# records the question under `gate` below, and stops the loop.
+batches:
+  - id: B00
+    title: MIDI backend abstraction + test harness
+    status: pending
+    depends_on: []
+  - id: B01
+    title: Config consolidation, model id, prompt caching
+    status: pending
+    depends_on: [B00]
+  - id: B02
+    title: Injectable Anthropic client + offline agent test
+    status: pending
+    depends_on: [B00]
+  - id: B10
+    title: Pro 3 parameter control (MIDI CC tools)
+    status: pending
+    depends_on: [B00]
+  - id: B11
+    title: K-Board listening mode
+    status: pending
+    depends_on: [B00]
+  - id: B12
+    title: "GATE(decision): K-Board mode strategy"
+    status: pending
+    gate: decision
+    depends_on: [B11]
+  - id: B20
+    title: Split single file into orchestrator/ package
+    status: pending
+    depends_on: [B10, B11]
+  - id: B21
+    title: "GATE(decision): function-shape vs agent-shape fork"
+    status: pending
+    gate: decision
+    depends_on: [B20]
+  - id: B22
+    title: Ableton Link clock (aalink)
+    status: pending
+    depends_on: [B20]
+  - id: B23
+    title: MPC Live 2 controller + tools
+    status: pending
+    depends_on: [B20]
+  - id: B24
+    title: Sequential Pro 2 controller + tools
+    status: pending
+    depends_on: [B20]
+  - id: B25
+    title: Prophet-6 controller + tools
+    status: pending
+    depends_on: [B20]
+  - id: B26
+    title: Voice-assignment concept
+    status: pending
+    depends_on: [B23, B24, B25]
+  - id: B30
+    title: play_volca tool (generic, 9-volca enum)
+    status: pending
+    depends_on: [B26]
+  - id: B31
+    title: set_volca_param + device quirks
+    status: pending
+    depends_on: [B30]
+  - id: B32
+    title: Texture-palette prompt/tool-description pass
+    status: pending
+    depends_on: [B30]
+  - id: B40
+    title: "GATE(input): Squid SysEx implementation chart"
+    status: pending
+    gate: input
+    depends_on: [B31]
+  - id: B41
+    title: write_squid_pattern SysEx serialization
+    status: pending
+    depends_on: [B40]
+  - id: B42
+    title: Pattern-oriented decision shape
+    status: pending
+    depends_on: [B41]
+  - id: B50
+    title: Pro DJ Link listener + state fields
+    status: pending
+    depends_on: [B42]
+  - id: B51
+    title: DJ tools (DJM filter, DJS sample, CDJ load)
+    status: pending
+    depends_on: [B50]
+  - id: B60
+    title: Live failure-mode handling
+    status: pending
+    depends_on: [B02]
+  - id: B61
+    title: "GATE(decision): web UI go/no-go"
+    status: pending
+    gate: decision
+    depends_on: [B26]
+  - id: B62
+    title: Web dashboard (only if B61 = yes)
+    status: pending
+    depends_on: [B61]
+
+# Open gates awaiting a human answer. The worker writes the verbatim question + options here
+# when it blocks; the orchestrator relays them; the human's answer is recorded, then the
+# blocking batch flips back to pending and downstream proceeds.
+gates: []
+
+# Things the loop implemented + mock-tested in code but that only a human with the physical
+# rig can confirm. NOT blockers — handed over at the end for an in-studio session.
+hardware_checklist: []

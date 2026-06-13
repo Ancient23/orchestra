@@ -82,7 +82,7 @@ Five hardware stages, each tied to software changes. Full detail in `software-st
 
 ## Open questions
 
-- **K-Board input modes at Stage 1.** Software-stack doc names three (performance, listening, conductor) but Stage 1 starter doesn't implement any of them. Decide which to build first and when.
+- **K-Board input modes at Stage 1.** ~~Software-stack doc names three (performance, listening, conductor) but Stage 1 starter doesn't implement any of them. Decide which to build first and when.~~ **Resolved:** listening mode shipped first; performance mode (notes routed to an AI-selected target synth) shipped next; conductor mode deferred to Stage 2.
 - **How to evaluate "musically sensible."** Right now it's vibes. Do I need a concrete eval — recorded sessions, A/B listening, anything quantifiable? Probably not at Stage 1, flag for Stage 2.
 - **Failure modes during a live set.** API call times out mid-set: currently the loop skips one cycle and continues. Good enough, or do I want a fallback (random mode? cached prior decision? local LLM at Stage 5)?
 - **Persistence between sessions.** Should the orchestrator remember what it did last set, what worked, what didn't? Out of scope at Stage 1; revisit if interesting.

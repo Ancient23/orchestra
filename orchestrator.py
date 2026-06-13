@@ -80,6 +80,20 @@ PRO3_CHANNEL = 0  # 0-indexed: MIDI channel 1 (Pro 3 factory default)
 KBOARD_PORT_HINT = "K-Board"  # substring match on the K-Board's USB MIDI port name
 KBOARD_INPUT_WINDOW = 16  # how many recent input events the summary considers
 
+# K-Board runtime mode (B12 decision = performance mode). "listening" keeps the
+# B11 behaviour (summarize only); "performance" ALSO forwards the human's notes
+# straight through to an AI-selected target synth's MIDI output (the summary
+# still runs in parallel so the AI can play around them). Default "listening"
+# so existing behaviour is unchanged unless explicitly opted in.
+KBOARD_MODE = "listening"  # "listening" | "performance"
+KBOARD_MODES = ("listening", "performance")
+
+# The MIDI-controllable synths the AI may route the human's playing to in
+# performance mode. Stage 1 has exactly one such target (the Pro 3); the AI
+# curates which voice the human plays via the set_performance_target tool.
+PERFORMANCE_TARGETS = ("pro3",)
+PERFORMANCE_TARGET = "pro3"  # initial target before the AI re-routes
+
 PRO3_CC = {
     "cutoff": 74,  # MIDI-standard Brightness (Pro 3 Filter 1 cutoff)
     "resonance": 71,  # MIDI-standard Harmonic Content (Pro 3 Filter 1 resonance)
@@ -107,6 +121,19 @@ class Config:
     pro3_port_hint: str = PRO3_PORT_HINT
     pro3_channel: int = PRO3_CHANNEL
     kboard_port_hint: str = KBOARD_PORT_HINT
+    kboard_mode: str = KBOARD_MODE
+    performance_target: str = PERFORMANCE_TARGET
+
+    def __post_init__(self) -> None:
+        if self.kboard_mode not in KBOARD_MODES:
+            raise ValueError(
+                f"Unknown kboard_mode '{self.kboard_mode}'. Known: {list(KBOARD_MODES)}"
+            )
+        if self.performance_target not in PERFORMANCE_TARGETS:
+            raise ValueError(
+                f"Unknown performance_target '{self.performance_target}'. "
+                f"Known: {list(PERFORMANCE_TARGETS)}"
+            )
 
     @classmethod
     def from_env(cls, env: dict | None = None) -> "Config":
@@ -123,6 +150,10 @@ class Config:
             pro3_channel=int(env.get("ORCH_PRO3_CHANNEL", defaults.pro3_channel)),
             kboard_port_hint=env.get(
                 "ORCH_KBOARD_PORT_HINT", defaults.kboard_port_hint
+            ),
+            kboard_mode=env.get("ORCH_KBOARD_MODE", defaults.kboard_mode),
+            performance_target=env.get(
+                "ORCH_PERFORMANCE_TARGET", defaults.performance_target
             ),
         )
 
@@ -348,6 +379,27 @@ class Pro3Controller:
         )
         print(f"  → Pro 3 {param} (CC{control}) = {value}")
 
+    # --- Note-output path (B13 performance mode) ---------------------------
+    # The performance-mode passthrough routes the human's K-Board playing to the
+    # Pro 3 as MIDI notes (it previously emitted CC only). `forward` re-stamps an
+    # incoming message onto the Pro 3's receive channel and sends it; only the
+    # cheap, musically relevant message types pass (note on/off, pitch-bend,
+    # channel aftertouch). It is called from the K-Board input callback, so it
+    # does only one in-memory copy + send (no allocation-heavy work on the audio
+    # path).
+    FORWARDED_TYPES = ("note_on", "note_off", "pitchwheel", "aftertouch")
+
+    def forward(self, message: mido.Message) -> bool:
+        """Re-channel and send `message` to the Pro 3 if it is a forwardable type.
+
+        Returns True if the message was forwarded, False if its type is not in
+        FORWARDED_TYPES (silently dropped — e.g. polytouch/CC from the K-Board).
+        """
+        if message.type not in self.FORWARDED_TYPES:
+            return False
+        self.backend.send(message.copy(channel=self.channel))
+        return True
+
     def close(self) -> None:
         self.backend.close()
 
@@ -361,9 +413,13 @@ class Pro3Controller:
 # diagram: it only writes to state, never emits MIDI, and is fully testable by
 # feeding synthetic events into a FakeMidiInputBackend (no port opened).
 #
-# "Listening mode" only — it does NOT pass notes through to a synth and does
-# NOT fire tool calls. Performance/Conductor modes are a separate decision
-# (gate B12) and are intentionally not built here.
+# Two runtime modes (B12 decision = performance; conductor deferred to Stage 2):
+#   - "listening": summarize only — the original B11 behaviour, never emits MIDI.
+#   - "performance": ALSO forward the human's notes straight through to an
+#     AI-selected target synth's MIDI output (B13). The summary keeps running in
+#     parallel, so the AI still sees what the human played and plays around them.
+# The forward happens inside the input callback (NOT on the 8-bar decision
+# cycle) so playing stays low-latency.
 # ---------------------------------------------------------------------------
 
 # Note names for the 12 pitch classes (sharps; matches common chord spelling).
@@ -424,27 +480,48 @@ def describe_chord(notes: list[int]) -> str:
 
 
 class KBoardListener:
-    """Listening mode for the K-Board Pro 4.
+    """K-Board Pro 4 input handler — listening mode (B11) + performance mode (B13).
 
     Subscribes to a MidiInputBackend and maintains a rolling picture of recent
     human input: which notes are currently held, the strongest pressure seen,
     and the most recent chord/notes played. `summary()` renders that into one
     line for the agent; `loop_ai` copies it into `SessionState.user_input` each
-    cycle. Nothing here opens a port or emits MIDI.
+    cycle. The summary ALWAYS runs (both modes).
+
+    In "performance" mode the handler ALSO forwards incoming notes (and
+    pitch-bend / channel aftertouch) to the current performance target's MIDI
+    output — i.e. the human plays the AI-selected synth directly — by calling
+    `target.forward(message)`. `targets` maps a target name (the enum the AI
+    chooses from) to its controller; `set_target(name)` re-routes subsequent
+    notes. In "listening" mode no MIDI is emitted, exactly as B11.
 
     Threading note: a real input backend calls `_on_message` from mido's reader
-    thread while the asyncio loop reads `summary()` between decisions. The
-    handler only does cheap dict/list mutations and snapshots are taken under a
-    lock, so the cross-thread read is safe without blocking the audio path.
+    thread while the asyncio loop reads `summary()` between decisions and may
+    call `set_target` / `set_mode` from the executor. The handler does cheap
+    mutations and one forward under a lock, and snapshots for `summary()` are
+    taken under the same lock, so the cross-thread access is safe without
+    blocking the audio path.
     """
 
     def __init__(
         self,
         backend: MidiInputBackend,
         window: int = KBOARD_INPUT_WINDOW,
+        mode: str = KBOARD_MODE,
+        targets: dict | None = None,
+        target: str = PERFORMANCE_TARGET,
     ):
+        if mode not in KBOARD_MODES:
+            raise ValueError(
+                f"Unknown K-Board mode '{mode}'. Known: {list(KBOARD_MODES)}"
+            )
         self.backend = backend
         self.window = window
+        self.mode = mode
+        # name -> controller exposing `.forward(message) -> bool`. Stage 1 wires
+        # only {"pro3": Pro3Controller}; absent targets just disable forwarding.
+        self.targets = targets or {}
+        self._target = target
         self._held: dict[int, int] = {}  # note -> velocity, currently down
         self._recent: list[int] = []  # last chord/notes released or held
         self._max_pressure = 0  # peak aftertouch/poly-pressure since last clear
@@ -452,8 +529,40 @@ class KBoardListener:
         self._lock = threading.Lock()
         backend.set_callback(self._on_message)
 
+    @property
+    def target(self) -> str:
+        return self._target
+
+    def set_mode(self, mode: str) -> None:
+        if mode not in KBOARD_MODES:
+            raise ValueError(
+                f"Unknown K-Board mode '{mode}'. Known: {list(KBOARD_MODES)}"
+            )
+        with self._lock:
+            self.mode = mode
+
+    def set_target(self, name: str) -> None:
+        """Re-route the performance passthrough to a different target synth.
+
+        Validates `name` against the configured targets; subsequent forwarded
+        notes go to the new target. Raises ValueError on an unknown target.
+        """
+        if name not in self.targets:
+            raise ValueError(
+                f"Unknown performance target '{name}'. Known: {sorted(self.targets)}"
+            )
+        with self._lock:
+            self._target = name
+
     def _on_message(self, message: mido.Message) -> None:
         with self._lock:
+            # Performance mode: forward to the current target's output FIRST so
+            # the played note reaches the synth with minimal latency, before the
+            # (cheap) summarization bookkeeping below.
+            if self.mode == "performance":
+                controller = self.targets.get(self._target)
+                if controller is not None:
+                    controller.forward(message)
             t = message.type
             if t == "note_on" and message.velocity > 0:
                 self._held[message.note] = message.velocity
@@ -532,6 +641,10 @@ class SessionState:
     # mode). Empty when nothing was played since the last decision. The Listener
     # (KBoardListener) writes this each cycle; the agent reads it from the state.
     user_input: str = ""
+    # Which synth the human's K-Board playing is routed to in performance mode
+    # (B13). The AI re-routes this with set_performance_target; it is echoed in
+    # state so the next decision sees the current routing.
+    performance_target: str = PERFORMANCE_TARGET
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
@@ -594,6 +707,28 @@ TOOLS = [
         },
     },
     {
+        "name": "set_performance_target",
+        "description": (
+            "Choose which synth the human's K-Board playing is routed to in performance mode. "
+            "The human plays this synth directly while you orchestrate the rest of the rig around them, "
+            "so pick (and voice) the instrument that best fits the moment — e.g. route them to the Pro 3 "
+            "for a lead and open its filter, then close it down for a softer passage. Re-route as the "
+            "arrangement changes. In Stage 1 the only available target is the Pro 3 ('pro3'). "
+            "This has no effect in listening mode (it only changes where future notes go once you're in "
+            "performance mode)."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "target": {
+                    "type": "string",
+                    "enum": list(PERFORMANCE_TARGETS),
+                },
+            },
+            "required": ["target"],
+        },
+    },
+    {
         "name": "set_section",
         "description": (
             "Mark the current musical section and energy. Helps maintain coherent arrangement. "
@@ -631,6 +766,8 @@ Within each track, scene rows progress in energy: 0-1 sparse, 2-3 medium, 4-5 fu
 You also control a Sequential Pro 3 — a mono analog lead/bass voice — via set_pro3_param. Use it to shape timbre over time: open the filter (cutoff) and add resonance on a build, close it down on a breakdown, lengthen release for tails. Treat these as gradual gestures, not abrupt jumps, and let them track the arrangement energy you set.
 
 A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
+
+In performance mode the human's K-Board notes are routed live to a synth you select with set_performance_target (Stage 1: the Pro 3). You curate which voice they play and shape it for them — pick the right target for the moment and voice it (e.g. open the Pro 3 filter for a singing lead, lengthen the release for a pad) while you keep orchestrating the rest of the rig around their playing. Re-route with set_performance_target when the arrangement calls for a different timbre.
 
 Make musical, restrained decisions. Don't fire 8 things at once. Build energy gradually. A good DJ set spends 4-8 bars in each state before changing. Use stops as much as launches — silence is a tool. Always announce your section and current energy level via set_section so the next decision has context.
 
@@ -715,6 +852,7 @@ def execute_action(
     force: ForceController,
     state: SessionState,
     pro3: "Pro3Controller | None" = None,
+    kboard: "KBoardListener | None" = None,
 ) -> None:
     tool = action["tool"]
     inp = action["input"]
@@ -733,6 +871,20 @@ def execute_action(
             pro3.set_param(inp["param"], inp["value"])
         else:
             print(f"  ⚠ set_pro3_param ignored — no Pro 3 connected ({inp})")
+
+    elif tool == "set_performance_target":
+        target = inp["target"]
+        if target not in PERFORMANCE_TARGETS:
+            print(f"  ⚠ set_performance_target ignored — unknown target ({target})")
+        elif kboard is not None:
+            kboard.set_target(target)
+            state.performance_target = target
+            print(f"  → performance target = {target}")
+        else:
+            # No K-Board connected: still record the AI's intent in state so the
+            # next decision sees it; nothing to route.
+            state.performance_target = target
+            print(f"  → performance target = {target} (no K-Board connected)")
 
     elif tool == "set_section":
         state.section = inp["section"]
@@ -771,6 +923,10 @@ async def loop_ai(
     the agent can respond to it, then cleared so the next window starts fresh.
     """
     state = SessionState(bpm=clock.bpm, bar=0, bars_since_change=0)
+    # Reflect the K-Board's actual initial mode/target in state so the AI's
+    # first decision knows where the human is routed (performance mode).
+    if kboard is not None:
+        state.performance_target = kboard.target
     print(
         f"AI mode @ {clock.bpm} BPM, decisions every {decision_interval_bars} bars. Ctrl-C to stop."
     )
@@ -800,7 +956,7 @@ async def loop_ai(
             kboard.clear()
 
         for action in actions:
-            execute_action(action, force, state, pro3)
+            execute_action(action, force, state, pro3, kboard)
 
         if actions:
             state.bars_since_change = 0
@@ -859,10 +1015,27 @@ def cmd_ai(bpm: float | None = None):
         print(f"Note: Pro 3 not connected, parameter control disabled. ({e})")
 
     # The K-Board is optional too: without it the loop just runs with an empty
-    # user_input (the AI leads). When present, run it in listening mode.
+    # user_input (the AI leads). When present, run it in the configured mode
+    # (default "listening"; "performance" forwards notes to a target synth).
+    # The forward targets map by name to whatever controllers are connected;
+    # Stage 1 has only the Pro 3, and only if it actually opened above.
     kboard = None
+    targets = {"pro3": pro3} if pro3 is not None else {}
     try:
-        kboard = KBoardListener(MidoInputBackend.from_hint(config.kboard_port_hint))
+        kboard = KBoardListener(
+            MidoInputBackend.from_hint(config.kboard_port_hint),
+            mode=config.kboard_mode,
+            targets=targets,
+            target=config.performance_target,
+        )
+        print(
+            f"K-Board mode: {config.kboard_mode}"
+            + (
+                f", routing to {config.performance_target}"
+                if config.kboard_mode == "performance"
+                else ""
+            )
+        )
     except RuntimeError as e:
         print(f"Note: K-Board not connected, listening mode disabled. ({e})")
 

@@ -141,6 +141,7 @@ If `list-ports` doesn't show your Force, the Mac probably hasn't seen it yet —
 - Validate `list-ports`, `random`, `ai` modes work
 - Add Pro 3 parameter control via MIDI CC tools
 - Add K-Board listening: capture incoming notes, include "user just played X" in state
+- Add K-Board performance mode: forward the human's notes live to an AI-selected target synth (Stage 1: the Pro 3) via a `set_performance_target` tool, while listening-mode summarization keeps running in parallel
 - ~250 lines of Python total
 
 **Stage 2 (+ MPC, Pro 2, Prophet-6, Mackie)** — the orchestrator gets thicker.

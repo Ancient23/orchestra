@@ -6,7 +6,7 @@
 
 status:
   phase: "1 — Stage 1 completion"
-  cursor: B13              # next batch the loop should attempt (K-Board performance mode)
+  cursor: B20              # next batch the loop should attempt (split into orchestrator/ package)
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -42,7 +42,7 @@ batches:
     depends_on: [B11]
   - id: B13
     title: K-Board performance mode
-    status: pending
+    status: done
     depends_on: [B11]
   - id: B20
     title: Split single file into orchestrator/ package
@@ -208,3 +208,23 @@ hardware_checklist:
      want for listening mode. Confirm this reads musically with real two-hand voicings
      (and that the chord-name guesser's small shape table is good enough — extend
      _CHORD_SHAPES if common voicings come back as raw note lists)."
+  - "B13: confirm K-Board → Pro 3 MIDI note routing actually sounds. Performance mode
+     forwards note_on/note_off/pitchwheel/channel-aftertouch from the K-Board input to
+     the Pro 3's USB MIDI OUTPUT, re-stamped onto PRO3_CHANNEL (default 0 = MIDI ch 1).
+     But the Pro 3's Stage-1 PITCH path is CV/Gate from the Force (wiring guide §Stage 1:
+     Force CV/Gate Out 1→Pro 3 CV In 1 pitch, Out 2→gate), and the Pro 3 USB-B port has
+     so far been used only for parameter CC. So verify: (1) the Pro 3 is set to SOUND
+     from received USB-MIDI notes (MIDI note-in enabled, not CV/Gate-only / not Local-off
+     in a way that blocks it); (2) the passthrough channel is correct — does the Pro 3's
+     global MIDI receive channel = PRO3_CHANNEL / ORCH_PRO3_CHANNEL, and is that the same
+     channel the CV-driven voice expects, or does performance mode need its own channel?
+     (3) end-to-end latency of K-Board→orchestrator→Pro 3 is acceptable for live playing."
+  - "B13: the K-Board forwards channel-aftertouch and pitch-bend to the Pro 3 in
+     performance mode but NOT per-note polytouch (dropped). If the K-Board's expressive
+     playing relies on MPE/poly-pressure into the Pro 3, decide during the studio session
+     whether to extend Pro3Controller.FORWARDED_TYPES (and how the Pro 3 should map it)."
+  - "B13: confirm the MPE/multi-channel case for the passthrough. The forward re-stamps
+     EVERY incoming K-Board message onto the single PRO3_CHANNEL; in MPE the K-Board
+     spreads notes across channels, so collapsing them to one channel is fine for the
+     mono Pro 3 but loses per-note pitch-bend. Confirm this is acceptable for the Pro 3
+     voice (mono lead/bass), or revisit if a poly/MPE target synth is added at Stage 2."

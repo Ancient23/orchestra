@@ -310,9 +310,24 @@ Respond with 1-3 tool calls per decision cycle. Brief reasoning is welcome but t
 
 
 class MusicAgent:
-    def __init__(self, config: Config | None = None):
+    def __init__(self, config: Config | None = None, client=None):
+        """Music decision agent.
+
+        `client` is the async Anthropic client (anything exposing
+        `messages.create(...)`). It is injectable so tests can pass a fake
+        returning canned `tool_use` blocks — no API key, no network, no cost.
+        When omitted, a real `AsyncAnthropic()` is constructed lazily on first
+        `decide()` so importing/constructing the agent never needs credentials.
+        """
         self.config = config or Config()
-        self.client = AsyncAnthropic()
+        self.client = client
+
+    def _ensure_client(self):
+        # Lazy real-client construction: only when no client was injected and we
+        # actually need to make a call. Keeps construction credential-free.
+        if self.client is None:
+            self.client = AsyncAnthropic()
+        return self.client
 
     async def decide(self, state: SessionState) -> list[dict]:
         # Prompt caching: tools + system are byte-identical every cycle, so put a
@@ -320,27 +335,35 @@ class MusicAgent:
         # tools -> system -> messages, so this caches tools + system together;
         # only the per-cycle state in the user turn stays uncached. The volatile
         # state goes after the breakpoint, never in the cached prefix.
-        message = await self.client.messages.create(
-            model=self.config.model,
-            max_tokens=1024,
-            system=[
-                {
-                    "type": "text",
-                    "text": SYSTEM_PROMPT,
-                    "cache_control": {"type": "ephemeral"},
-                }
-            ],
-            tools=TOOLS,
-            messages=[
-                {
-                    "role": "user",
-                    "content": (
-                        f"Current session state:\n```json\n{state.to_json()}\n```\n\n"
-                        "Make your next decision. Respond with 1-3 tool calls."
-                    ),
-                }
-            ],
-        )
+        try:
+            message = await self._ensure_client().messages.create(
+                model=self.config.model,
+                max_tokens=1024,
+                system=[
+                    {
+                        "type": "text",
+                        "text": SYSTEM_PROMPT,
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ],
+                tools=TOOLS,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Current session state:\n```json\n{state.to_json()}\n```\n\n"
+                            "Make your next decision. Respond with 1-3 tool calls."
+                        ),
+                    }
+                ],
+            )
+        except Exception as e:
+            # A failed decision must not kill the live set: skip this cycle.
+            # Returning [] means the loop executes no actions and leaves
+            # bars_since_change untouched (see loop_ai). The error path is
+            # handled here so the loop sees a uniform empty action list.
+            print(f"  ⚠ Agent decision failed, skipping cycle: {e}")
+            return []
 
         actions = []
         for block in message.content:

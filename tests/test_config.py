@@ -79,9 +79,10 @@ class _FakeResponse:
         self.content = content
 
 
-def _run_decide_with_stub(agent: MusicAgent) -> dict:
+def _run_decide_with_stub(config: Config | None = None) -> dict:
     stub = _RecordingClient()
-    agent.client = stub
+    # B02: the client is injected via the constructor (no post-hoc assignment).
+    agent = MusicAgent(config, client=stub)
     state = SessionState(bpm=124.0, bar=0, bars_since_change=0)
     asyncio.run(agent.decide(state))
     return stub.last_request
@@ -90,7 +91,7 @@ def _run_decide_with_stub(agent: MusicAgent) -> dict:
 def test_decide_request_carries_cache_control_breakpoint():
     """The system prompt must carry a cache_control ephemeral breakpoint so
     tools + system are cached (render order tools -> system -> messages)."""
-    req = _run_decide_with_stub(MusicAgent())
+    req = _run_decide_with_stub()
 
     system = req["system"]
     # System must be a list of typed blocks for manual cache_control placement.
@@ -104,21 +105,21 @@ def test_decide_request_carries_cache_control_breakpoint():
 
 def test_decide_request_uses_config_model_and_tools():
     config = Config.from_env(env={"ORCH_MODEL": "claude-sonnet-4-6"})
-    req = _run_decide_with_stub(MusicAgent(config))
+    req = _run_decide_with_stub(config)
 
     assert req["model"] == "claude-sonnet-4-6"
     assert req["tools"] == TOOLS
 
 
 def test_decide_default_agent_uses_current_model():
-    req = _run_decide_with_stub(MusicAgent())
+    req = _run_decide_with_stub()
     assert req["model"] == "claude-opus-4-8"
 
 
 def test_decide_volatile_state_stays_out_of_cached_prefix():
     """Per-cycle state belongs in the user turn, after the breakpoint — never
     in the cached tools/system prefix."""
-    req = _run_decide_with_stub(MusicAgent())
+    req = _run_decide_with_stub()
 
     # No cache_control anywhere in the user messages.
     for msg in req["messages"]:

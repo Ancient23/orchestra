@@ -5,7 +5,18 @@ Tool definitions are organized by device; the executor that runs them lives in
 vocabulary always matches what the controllers actually accept.
 """
 
-from .config import PERFORMANCE_TARGETS, PRO2_CC, PRO3_CC, PROPHET6_CC
+from .config import (
+    PERFORMANCE_TARGETS,
+    PRO2_CC,
+    PRO3_CC,
+    PROPHET6_CC,
+    VOICE_DEVICES,
+    VOICE_ROLES,
+)
+
+# The `assign_voice` tool lets the AI clear a role (assign nothing to it) as well
+# as point it at a device, so its device enum is the roster plus this sentinel.
+VOICE_CLEAR = "none"
 
 TOOLS = [
     {
@@ -224,6 +235,38 @@ TOOLS = [
         },
     },
     {
+        "name": "assign_voice",
+        "description": (
+            "Record which device currently plays a compositional ROLE — melody, bass, "
+            "chord, or pad. This is a PLANNING tool: it changes no sound by itself, it "
+            "updates your map of the rig's division of labour (shown in state as "
+            "`voice_assignments`) so you compose ACROSS voices with one clear owner per "
+            "role instead of letting every instrument fight for the same job. "
+            "Devices: 'pro3' (mono — great for bass or a mono lead), 'pro2' (mono — "
+            "melody, counter-line, arp, or stab), 'prophet6' (the only true poly voice — "
+            "the natural home for chord and pad), 'force' and 'mpc' (the clip grids, when "
+            "a role is carried by a launched loop rather than a played synth). Use 'none' "
+            "to clear a role when nothing is covering it. Re-assign as the arrangement "
+            "evolves — hand the melody from the Pro 2 to the Prophet-6 for a section, free "
+            "the Pro 3 from bass to take a lead — then actually PLAY each role on the "
+            "device you assigned it to (play_pro2_note, play_prophet6_chord, etc.)."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "role": {
+                    "type": "string",
+                    "enum": list(VOICE_ROLES),
+                },
+                "device": {
+                    "type": "string",
+                    "enum": [*VOICE_DEVICES, VOICE_CLEAR],
+                },
+            },
+            "required": ["role", "device"],
+        },
+    },
+    {
         "name": "set_section",
         "description": (
             "Mark the current musical section and energy. Helps maintain coherent arrangement. "
@@ -269,6 +312,8 @@ You also control a Sequential Prophet-6 — the rig's ONLY true polyphonic voice
 A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
 
 In performance mode the human's K-Board notes are routed live to a synth you select with set_performance_target (Stage 1: the Pro 3). You curate which voice they play and shape it for them — pick the right target for the moment and voice it (e.g. open the Pro 3 filter for a singing lead, lengthen the release for a pad) while you keep orchestrating the rest of the rig around their playing. Re-route with set_performance_target when the arrangement calls for a different timbre.
+
+Think of the rig as an ENSEMBLE with four compositional roles — melody, bass, chord, pad — and keep a clear division of labour: one device owns each role at a time so the voices complement rather than collide. The state's `voice_assignments` field shows the current map; it starts at the rig's natural roles (Pro 3 = bass, Pro 2 = melody, Prophet-6 = chord and pad). Use the assign_voice tool to RECORD which device plays which role, then actually play that role on that device (assign_voice changes no sound by itself — it is your plan). Re-assign as the arrangement evolves: hand the melody from the Pro 2 to the Prophet-6 for a section, free the Pro 3 from bass to take a lead, let the Force or MPC carry a role via a launched loop, or clear a role to 'none' when you want that space empty. When the human is playing a role on the K-Board (performance mode / their cue), don't pile a second instrument onto the same role — give them room and cover the others.
 
 Make musical, restrained decisions. Don't fire 8 things at once. Build energy gradually. A good DJ set spends 4-8 bars in each state before changing. Use stops as much as launches — silence is a tool. Always announce your section and current energy level via set_section so the next decision has context.
 

@@ -3,7 +3,7 @@
 import json
 from dataclasses import asdict, dataclass, field
 
-from .config import PERFORMANCE_TARGET
+from .config import DEFAULT_VOICE_ASSIGNMENTS, PERFORMANCE_TARGET
 
 
 @dataclass
@@ -37,6 +37,15 @@ class SessionState:
     # (B13). The AI re-routes this with set_performance_target; it is echoed in
     # state so the next decision sees the current routing.
     performance_target: str = PERFORMANCE_TARGET
+    # Voice-assignment map (B26): compositional role (melody/bass/chord/pad) ->
+    # which device is currently playing it (or None when nothing is). Sends no
+    # MIDI; it is a planning aid the AI maintains with assign_voice so it composes
+    # across the rig with a clear division of labour. Defaults to the rig's
+    # natural roles (see DEFAULT_VOICE_ASSIGNMENTS); per-instance copy so two
+    # SessionStates never share one dict.
+    voice_assignments: dict = field(
+        default_factory=lambda: dict(DEFAULT_VOICE_ASSIGNMENTS)
+    )
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)

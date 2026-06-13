@@ -161,6 +161,33 @@ PROPHET6_CC = {
     "lfo_amount": 77,  # LFO amount to destination
 }
 
+# --- Voice assignment (Stage 2 — B26) -------------------------------------
+# A purely-conceptual mapping the AI maintains in its head (and in state) of
+# which compositional ROLE each device is currently playing. It sends NO MIDI:
+# it is a planning aid so the AI composes ACROSS the rig with a clear division
+# of labour (one device per role) instead of letting every voice fight for the
+# same job. The AI updates it with the `assign_voice` tool as the arrangement
+# evolves (e.g. hand the melody from the Pro 2 to the Prophet-6 for a section).
+#
+# VOICE_ROLES are the four compositional jobs; VOICE_DEVICES are the addressable
+# sound sources from the existing roster (Force/MPC clip grids + the three
+# Sequential synths). A device may hold more than one role (e.g. the Prophet-6
+# can be both chord and pad), and a role's device may be cleared (set to None)
+# when nothing is covering it.
+VOICE_ROLES = ("melody", "bass", "chord", "pad")
+VOICE_DEVICES = ("force", "mpc", "pro3", "pro2", "prophet6")
+
+# Sensible starting assignments that match the rig's natural strengths and the
+# guidance already in the system prompt: the mono Pro 3 holds the bass, the mono
+# Pro 2 carries the melody/counter-line, and the only true poly voice (the
+# Prophet-6) covers both harmony roles (chord + pad). The AI re-assigns freely.
+DEFAULT_VOICE_ASSIGNMENTS = {
+    "melody": "pro2",
+    "bass": "pro3",
+    "chord": "prophet6",
+    "pad": "prophet6",
+}
+
 
 @dataclass
 class Config:

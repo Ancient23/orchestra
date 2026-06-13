@@ -23,6 +23,7 @@ from .config import (
     DECISION_INTERVAL_BARS,
     DEFAULT_BPM,
     DEFAULT_CLOCK,
+    DEFAULT_VOICE_ASSIGNMENTS,
     FORCE_CLIP_BASE_NOTE,
     FORCE_CONTROL_CH,
     FORCE_PORT_HINT,
@@ -47,6 +48,8 @@ from .config import (
     PROPHET6_CC,
     PROPHET6_CHANNEL,
     PROPHET6_PORT_HINT,
+    VOICE_DEVICES,
+    VOICE_ROLES,
     Config,
 )
 from .devices.force import ForceController
@@ -98,6 +101,9 @@ __all__ = [
     "KBOARD_MODES",
     "PERFORMANCE_TARGET",
     "PERFORMANCE_TARGETS",
+    "VOICE_ROLES",
+    "VOICE_DEVICES",
+    "DEFAULT_VOICE_ASSIGNMENTS",
     "Config",
     # midi
     "find_port",

@@ -5,8 +5,8 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "2 — Stage 2 devices"
-  cursor: B26              # B25 done; B26 (voice-assignment) actionable — depends_on [B23,B24,B25] all done
+  phase: "3 — Stage 3 (Volca texture palette)"
+  cursor: B30              # B26 done → Phase 2 complete; B30 (play_volca) actionable, depends_on [B26] done. B60 (deps B02) + B61-gate (deps B26) also independently actionable.
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -71,7 +71,7 @@ batches:
     depends_on: [B20]
   - id: B26
     title: Voice-assignment concept
-    status: pending
+    status: done
     depends_on: [B23, B24, B25]
   - id: B30
     title: play_volca tool (generic, 9-volca enum)

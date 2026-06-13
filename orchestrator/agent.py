@@ -5,7 +5,13 @@ import random
 from anthropic import AsyncAnthropic
 
 from .clock import BarClock
-from .config import DECISION_INTERVAL_BARS, PERFORMANCE_TARGETS, Config
+from .config import (
+    DECISION_INTERVAL_BARS,
+    PERFORMANCE_TARGETS,
+    VOICE_DEVICES,
+    VOICE_ROLES,
+    Config,
+)
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener
 from .devices.mpc import MpcController
@@ -13,7 +19,7 @@ from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
 from .devices.prophet6 import Prophet6Controller
 from .state import SessionState
-from .tools import SYSTEM_PROMPT, TOOLS
+from .tools import SYSTEM_PROMPT, TOOLS, VOICE_CLEAR
 
 
 class MusicAgent:
@@ -183,6 +189,19 @@ def execute_action(
             # next decision sees it; nothing to route.
             state.performance_target = target
             print(f"  → performance target = {target} (no K-Board connected)")
+
+    elif tool == "assign_voice":
+        role = inp["role"]
+        device = inp["device"]
+        if role not in VOICE_ROLES:
+            print(f"  ⚠ assign_voice ignored — unknown role ({role})")
+        elif device != VOICE_CLEAR and device not in VOICE_DEVICES:
+            print(f"  ⚠ assign_voice ignored — unknown device ({device})")
+        else:
+            # 'none' clears the role; any real device claims it. Pure planning
+            # state — no MIDI is sent (the AI plays the role separately).
+            state.voice_assignments[role] = None if device == VOICE_CLEAR else device
+            print(f"  → voice {role} = {state.voice_assignments[role]}")
 
     elif tool == "set_section":
         state.section = inp["section"]

@@ -7,7 +7,7 @@
 status:
   phase: "1 — Stage 1 completion"
   cursor: B12              # next batch the loop should attempt (a decision gate)
-  last_sentinel: CONTINUE  # set by the most recent iteration
+  last_sentinel: HUMAN_GATE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -37,7 +37,7 @@ batches:
     depends_on: [B00]
   - id: B12
     title: "GATE(decision): K-Board mode strategy"
-    status: pending
+    status: blocked
     gate: decision
     depends_on: [B11]
   - id: B20
@@ -119,7 +119,56 @@ batches:
 # Open gates awaiting a human answer. The worker writes the verbatim question + options here
 # when it blocks; the orchestrator relays them; the human's answer is recorded, then the
 # blocking batch flips back to pending and downstream proceeds.
-gates: []
+gates:
+  - batch: B12
+    title: "K-Board mode strategy — which mode do we build next?"
+    raised: 2026-06-13
+    status: open
+    question: |
+      DECISION NEEDED — B12: How should the K-Board Pro 4 drive the orchestrator next?
+
+      Context (what already exists, so you can decide without reading the code):
+        - The K-Board Pro 4 is the human's playing surface in Stage 1. It is a
+          class-compliant USB MIDI INPUT only (we read from it; we never send to it).
+        - B11 already shipped "listening mode": the orchestrator watches the notes and
+          pressure you play, turns the last ~16 events into a short natural-language
+          summary (e.g. "holding Cm9, heavy sustained pressure"), and copies that into
+          SessionState.user_input before each AI decision. The system prompt tells the AI
+          to treat it as a CUE, not a command — respond in kind on the OTHER voices
+          (follow your harmony, match your energy, leave you space). When you're not
+          playing, the AI leads. So today the K-Board *informs* the AI but does not
+          directly trigger sound or directly steer it.
+        - This gate picks what to build ON TOP of listening mode. The three modes are
+          mutually shaping (how we wire one constrains the others), so we pick a direction
+          now rather than building all three.
+
+      The three modes:
+        (a) PERFORMANCE MODE — the notes you play on the K-Board pass through to a
+            synth the AI has selected/voiced (you play it directly, like a normal
+            keyboard routed to a patch the AI is curating), while the AI keeps playing
+            the rest of the rig around you. K-Board = an instrument in your hands.
+        (b) CONDUCTOR MODE — the K-Board becomes a control surface, not an instrument:
+            key ZONES map to AI GESTURES (e.g. low octave = "drop to half-time",
+            a high key = "build/riser", a middle zone = "change harmony toward X").
+            You conduct; the AI performs the gesture. K-Board = a baton.
+            NOTE: choosing (b) ALSO requires you to provide a key-zone -> gesture
+            mapping (which keys/zones trigger which gestures) before B-after-this can
+            be implemented — that mapping is an input the implementation needs.
+        (c) LISTENING-ONLY FOR NOW — ship neither (a) nor (b) yet; keep the B11
+            listening behaviour as-is and revisit performance/conductor at Stage 2.
+
+      Please answer with exactly one of: (a), (b), or (c).
+      If you choose (b), also include the key-zone -> gesture mapping (e.g.
+      "MIDI notes 24-35 = half-time drop; 36-47 = reharmonize to relative minor;
+      84-96 = 8-bar riser/build; sustained chord in 48-71 = pad swell"), since the
+      conductor implementation cannot proceed without it.
+    options:
+      - id: a
+        label: "Performance mode next — K-Board notes pass through to an AI-voiced synth while the AI plays around you."
+      - id: b
+        label: "Conductor mode next — key zones map to AI gestures. REQUIRES a key-zone -> gesture mapping in your answer."
+      - id: c
+        label: "Listening-only for now — keep B11 as-is, revisit performance/conductor at Stage 2."
 
 # Things the loop implemented + mock-tested in code but that only a human with the physical
 # rig can confirm. NOT blockers — handed over at the end for an in-studio session.

@@ -56,6 +56,30 @@ FORCE_CONTROL_CH = 15  # 0-indexed: MIDI channel 16
 FORCE_CLIP_BASE_NOTE = 36  # note 36 = (track 0, scene 0)
 FORCE_STOP_BASE_NOTE = 100  # note 100 = stop track 0
 
+# --- Sequential Pro 3 (Stage 1 voice) -------------------------------------
+# The Pro 3 connects over its own USB-B port and receives parameter changes as
+# MIDI CC (see wiring guide §Stage 1). Its receive channel is the Pro 3's global
+# MIDI channel; the factory default is channel 1 (0-indexed 0).
+#
+# PRO3_CC maps friendly parameter names -> CC numbers. These are sensible
+# documented defaults: cutoff/resonance use the MIDI-standard sound-controller
+# CCs (74 "Brightness", 71 "Harmonic Content") that the Pro 3 honors, and the
+# rest use a coherent guess at the Pro 3's assignable CC layout. EVERY number
+# here must be confirmed against the real hardware (NRPN<->CC table in the Pro 3
+# manual / Global settings) before a studio session — see hardware_checklist.
+PRO3_PORT_HINT = "Pro 3"  # substring match on the Pro 3's USB MIDI port name
+PRO3_CHANNEL = 0  # 0-indexed: MIDI channel 1 (Pro 3 factory default)
+PRO3_CC = {
+    "cutoff": 74,  # MIDI-standard Brightness (Pro 3 Filter 1 cutoff)
+    "resonance": 71,  # MIDI-standard Harmonic Content (Pro 3 Filter 1 resonance)
+    "env_amount": 47,  # Filter envelope amount
+    "attack": 73,  # MIDI-standard Attack Time (amp/filter env attack)
+    "decay": 75,  # Decay time
+    "release": 72,  # MIDI-standard Release Time
+    "lfo_rate": 76,  # LFO 1 frequency / rate
+    "lfo_amount": 77,  # LFO 1 amount to destination
+}
+
 
 @dataclass
 class Config:
@@ -69,6 +93,8 @@ class Config:
     decision_interval_bars: int = DECISION_INTERVAL_BARS
     bpm: float = DEFAULT_BPM
     force_port_hint: str = FORCE_PORT_HINT
+    pro3_port_hint: str = PRO3_PORT_HINT
+    pro3_channel: int = PRO3_CHANNEL
 
     @classmethod
     def from_env(cls, env: dict | None = None) -> "Config":
@@ -81,6 +107,8 @@ class Config:
             ),
             bpm=float(env.get("ORCH_BPM", defaults.bpm)),
             force_port_hint=env.get("ORCH_FORCE_PORT_HINT", defaults.force_port_hint),
+            pro3_port_hint=env.get("ORCH_PRO3_PORT_HINT", defaults.pro3_port_hint),
+            pro3_channel=int(env.get("ORCH_PRO3_CHANNEL", defaults.pro3_channel)),
         )
 
 
@@ -212,6 +240,39 @@ class ForceController:
         self.backend.close()
 
 
+class Pro3Controller:
+    """Sequential Pro 3 — Stage 1 mono lead/bass voice, driven by MIDI CC.
+
+    Parameter changes go out as control-change messages on the Pro 3's receive
+    channel. The friendly `param` names map to CC numbers via `PRO3_CC`; the
+    `set_param` API is what the AI's `set_pro3_param` tool drives. CC numbers are
+    documented defaults pending hardware confirmation (see hardware_checklist).
+    """
+
+    def __init__(self, backend: MidiBackend, channel: int = PRO3_CHANNEL):
+        self.backend = backend
+        self.channel = channel
+
+    def set_param(self, param: str, value: int) -> None:
+        if param not in PRO3_CC:
+            raise ValueError(f"Unknown Pro 3 param '{param}'. Known: {sorted(PRO3_CC)}")
+        if not 0 <= value <= 127:
+            raise ValueError(f"Pro 3 CC value {value} out of range 0-127")
+        control = PRO3_CC[param]
+        self.backend.send(
+            mido.Message(
+                "control_change",
+                channel=self.channel,
+                control=control,
+                value=value,
+            )
+        )
+        print(f"  → Pro 3 {param} (CC{control}) = {value}")
+
+    def close(self) -> None:
+        self.backend.close()
+
+
 # ---------------------------------------------------------------------------
 # Session state — what the AI sees each cycle
 # ---------------------------------------------------------------------------
@@ -265,6 +326,29 @@ TOOLS = [
         },
     },
     {
+        "name": "set_pro3_param",
+        "description": (
+            "Set a synth parameter on the Sequential Pro 3 (the mono lead/bass voice) "
+            "via MIDI CC. Value is 0-127. Use this to shape the live timbre — open or "
+            "close the filter on a build, add resonance for tension, lengthen the release "
+            "for a pad-like tail. Available params: "
+            "cutoff (filter brightness), resonance, env_amount (filter envelope depth), "
+            "attack, decay, release, lfo_rate, lfo_amount. "
+            "Move parameters gradually for musical gestures rather than jumping to extremes."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "param": {
+                    "type": "string",
+                    "enum": sorted(PRO3_CC),
+                },
+                "value": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["param", "value"],
+        },
+    },
+    {
         "name": "set_section",
         "description": (
             "Mark the current musical section and energy. Helps maintain coherent arrangement. "
@@ -298,6 +382,8 @@ Your toolkit is the Force's 8x8 clip matrix plus track stops and section labels.
 - Tracks 6-7: chords, pads, leads
 
 Within each track, scene rows progress in energy: 0-1 sparse, 2-3 medium, 4-5 full, 6-7 climactic.
+
+You also control a Sequential Pro 3 — a mono analog lead/bass voice — via set_pro3_param. Use it to shape timbre over time: open the filter (cutoff) and add resonance on a build, close it down on a breakdown, lengthen release for tails. Treat these as gradual gestures, not abrupt jumps, and let them track the arrangement energy you set.
 
 Make musical, restrained decisions. Don't fire 8 things at once. Build energy gradually. A good DJ set spends 4-8 bars in each state before changing. Use stops as much as launches — silence is a tool. Always announce your section and current energy level via set_section so the next decision has context.
 
@@ -377,7 +463,12 @@ class MusicAgent:
 # ---------------------------------------------------------------------------
 
 
-def execute_action(action: dict, force: ForceController, state: SessionState) -> None:
+def execute_action(
+    action: dict,
+    force: ForceController,
+    state: SessionState,
+    pro3: "Pro3Controller | None" = None,
+) -> None:
     tool = action["tool"]
     inp = action["input"]
 
@@ -389,6 +480,12 @@ def execute_action(action: dict, force: ForceController, state: SessionState) ->
     elif tool == "stop_force_track":
         force.stop_track(inp["track"])
         state.active_clips = [c for c in state.active_clips if c[0] != inp["track"]]
+
+    elif tool == "set_pro3_param":
+        if pro3 is not None:
+            pro3.set_param(inp["param"], inp["value"])
+        else:
+            print(f"  ⚠ set_pro3_param ignored — no Pro 3 connected ({inp})")
 
     elif tool == "set_section":
         state.section = inp["section"]
@@ -417,6 +514,7 @@ async def loop_ai(
     clock: BarClock,
     agent: MusicAgent,
     decision_interval_bars: int = DECISION_INTERVAL_BARS,
+    pro3: "Pro3Controller | None" = None,
 ) -> None:
     """Claude-driven decisions every decision_interval_bars bars."""
     state = SessionState(bpm=clock.bpm, bar=0, bars_since_change=0)
@@ -440,7 +538,7 @@ async def loop_ai(
             continue
 
         for action in actions:
-            execute_action(action, force, state)
+            execute_action(action, force, state, pro3)
 
         if actions:
             state.bars_since_change = 0
@@ -487,12 +585,25 @@ def cmd_ai(bpm: float | None = None):
     force = ForceController(MidoBackend.from_hint(config.force_port_hint))
     clock = BarClock(bpm=bpm if bpm is not None else config.bpm)
     agent = MusicAgent(config)
+
+    # The Pro 3 is optional: if its USB port isn't present, run Force-only and
+    # let set_pro3_param degrade to a warning rather than failing to start.
+    pro3 = None
     try:
-        asyncio.run(loop_ai(force, clock, agent, config.decision_interval_bars))
+        pro3 = Pro3Controller(
+            MidoBackend.from_hint(config.pro3_port_hint), channel=config.pro3_channel
+        )
+    except RuntimeError as e:
+        print(f"Note: Pro 3 not connected, parameter control disabled. ({e})")
+
+    try:
+        asyncio.run(loop_ai(force, clock, agent, config.decision_interval_bars, pro3))
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
         force.close()
+        if pro3 is not None:
+            pro3.close()
 
 
 if __name__ == "__main__":

@@ -5,8 +5,8 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "0 — Foundation"
-  cursor: B10              # next batch the loop should attempt
+  phase: "1 — Stage 1 completion"
+  cursor: B11              # next batch the loop should attempt
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -29,7 +29,7 @@ batches:
     depends_on: [B00]
   - id: B10
     title: Pro 3 parameter control (MIDI CC tools)
-    status: pending
+    status: done
     depends_on: [B00]
   - id: B11
     title: K-Board listening mode
@@ -123,4 +123,16 @@ gates: []
 
 # Things the loop implemented + mock-tested in code but that only a human with the physical
 # rig can confirm. NOT blockers — handed over at the end for an in-studio session.
-hardware_checklist: []
+hardware_checklist:
+  - "B10: confirm each PRO3_CC# against the real Pro 3 — cutoff=74, resonance=71,
+     env_amount=47, attack=73, decay=75, release=72, lfo_rate=76, lfo_amount=77.
+     Cross-check the Pro 3 manual's MIDI/NRPN implementation table; several Pro 3
+     params are NRPN-only and may need an NRPN path instead of plain CC (revisit if so)."
+  - "B10: confirm the Pro 3's global MIDI receive channel matches PRO3_CHANNEL
+     (default 0 = MIDI ch 1); override via ORCH_PRO3_CHANNEL if the rig differs."
+  - "B10: confirm the Pro 3 USB MIDI port name contains 'Pro 3' (ORCH_PRO3_PORT_HINT
+     substring match); adjust the hint if macOS exposes it under another name."
+  - "B10: verify CV-In scaling per wiring guide §Stage 1 step 2 — Force sends 0–5V,
+     Pro 3 expects 0–10V; calibrate CV In 1 (pitch) so middle C tracks, set CV In 2
+     as Gate, assign CV In 3 to filter cutoff in the mod matrix. (CV path is separate
+     from the MIDI-CC tool added in B10; this just confirms the documented wiring.)"

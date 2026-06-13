@@ -190,6 +190,17 @@ def execute_action(
         # (the rack plays short one-shot gestures; we keep only the most recent).
         state.volca_last = [target_volca, note]
 
+    elif tool == "set_volca_param":
+        if volca is not None:
+            try:
+                volca.set_param(inp["volca"], inp["param"], inp["value"])
+            except ValueError as e:
+                # An ill-formed (volca, param) pair must not kill the live set —
+                # warn and skip, mirroring the other validated tool paths.
+                print(f"  ⚠ set_volca_param ignored — {e}")
+        else:
+            print(f"  ⚠ set_volca_param ignored — no Volca rack connected ({inp})")
+
     elif tool == "set_performance_target":
         target = inp["target"]
         if target not in PERFORMANCE_TARGETS:

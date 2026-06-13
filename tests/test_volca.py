@@ -166,10 +166,13 @@ def test_play_volca_tool_is_registered_with_matching_enum():
     assert tool["input_schema"]["required"] == ["volca", "note"]
 
 
-def test_only_one_volca_tool_exists():
-    """B30 ships ONE generic tool for the whole rack, not nine per-device tools."""
-    volca_tools = [t for t in TOOLS if "volca" in t["name"].lower()]
-    assert [t["name"] for t in volca_tools] == ["play_volca"]
+def test_only_one_play_volca_tool_exists():
+    """B30 ships ONE generic PLAY tool for the whole rack, not nine per-device
+    play tools. (B31 later adds a separate set_volca_param param tool — also a
+    single generic tool, asserted in tests/test_volca_param.py — so the rack stays
+    addressed by two generic tools, never a per-device sprawl.)"""
+    play_tools = [t for t in TOOLS if t["name"].startswith("play_volca")]
+    assert [t["name"] for t in play_tools] == ["play_volca"]
 
 
 def test_config_exposes_volca_defaults():

@@ -181,7 +181,7 @@ PROPHET6_CC = {
 # MIDI channel", so the real per-Volca channel map MUST be confirmed against the
 # rig before a studio session (see hardware_checklist). set_volca_param and the
 # per-device note/CC/NRPN quirks (Volca FM NRPN, Volca Beats drums 36–47, Volca
-# Sample velocity caveats) are deferred to B31.
+# Sample velocity caveats) land in B31, just below.
 VOLCA_PORT_HINT = "Volca"  # substring match (over the mioXM the port likely differs)
 
 VOLCAS = (
@@ -200,6 +200,86 @@ VOLCAS = (
 # the VOLCAS order above; each Volca is on a DISTINCT channel so the AI addresses
 # any one independently. Documented default — confirm against the rig.
 VOLCA_CHANNELS = {name: i for i, name in enumerate(VOLCAS)}
+
+# --- B31: set_volca_param + the documented per-device Volca quirks ----------
+# The wiring guide §Stage 3 "Volca-specific quirks worth knowing" calls out three
+# device-specific behaviours the orchestrator must honour:
+#   (1) Volca FM listens to NRPN for parameter automation (NOT plain CC).
+#   (2) Volca Beats expects MIDI notes 36–47 for its individual drum parts.
+#   (3) Volca Sample doesn't respond to MIDI velocity for some parameters.
+# B31 encodes all three. As with the synth CC maps, the EXACT CC/NRPN numbers are
+# documented defaults pulled from the Volca MIDI implementation charts and MUST be
+# confirmed against the real hardware before a studio session (see hardware_checklist).
+
+# Most Volcas accept plain MIDI CC for parameter automation. VOLCA_PARAM_CC maps
+# each such Volca → {friendly param name → CC number}. These mirror the published
+# Volca MIDI implementation charts (cutoff/"lpf cutoff" = CC 44 across the Volca
+# series, etc.) and are a coherent subset — enough for the AI to shape texture
+# gestures — not the full chart. Volca FM is DELIBERATELY ABSENT here: it uses
+# NRPN (see VOLCA_FM_NRPN). The keys here pin which Volcas take the CC path.
+VOLCA_PARAM_CC = {
+    "bass": {"cutoff": 44, "peak": 45, "lfo_rate": 47, "attack": 24, "decay": 26},
+    "keys": {"cutoff": 44, "peak": 45, "lfo_rate": 47, "attack": 24, "decay": 26},
+    "drum": {"select": 14, "level": 17, "pitch_1": 26, "pitch_2": 27},
+    "beats": {"cutoff": 44, "decay": 53, "clap_speed": 47},
+    "kick": {"pitch": 26, "attack": 24, "decay": 27, "drive": 47},
+    "modular": {"cutoff": 44, "peak": 45, "lfo_rate": 47},
+    "nubass": {"cutoff": 43, "peak": 45, "lfo_rate": 47, "drive": 46},
+    # Volca Sample: present, but several of its params ignore MIDI velocity — see
+    # VOLCA_SAMPLE_VELOCITY_INSENSITIVE and the controller's velocity handling.
+    "sample": {"speed": 40, "pitch": 49, "attack": 14, "decay": 42},
+}
+
+# Volca FM parameter automation is NRPN, not CC (wiring guide §Stage 3 quirk 3).
+# An NRPN write is the 4-message CC sequence the controller emits in order:
+#   CC 99 = NRPN parameter MSB, CC 98 = NRPN parameter LSB,
+#   CC 6  = data entry MSB,      CC 38 = data entry LSB.
+# VOLCA_FM_NRPN maps each friendly param → (msb, lsb). The Volca FM chart uses
+# NRPN MSB 0 for these, with the LSB selecting the parameter (documented defaults).
+VOLCA_FM_NRPN = {
+    "transpose": (0, 39),
+    "velocity": (0, 41),
+    "mod_attack": (0, 43),
+    "mod_decay": (0, 44),
+    "carrier_attack": (0, 45),
+    "carrier_decay": (0, 46),
+    "lfo_rate": (0, 48),
+    "lfo_pitch_depth": (0, 49),
+    "algorithm": (0, 50),
+}
+# The CC numbers used by an NRPN write, in emission order. Standard MIDI NRPN.
+VOLCA_NRPN_PARAM_MSB_CC = 99
+VOLCA_NRPN_PARAM_LSB_CC = 98
+VOLCA_NRPN_DATA_MSB_CC = 6
+VOLCA_NRPN_DATA_LSB_CC = 38
+
+# Volca Beats triggers its individual drum parts on MIDI notes 36–47 (wiring guide
+# §Stage 3 quirk 2). VOLCA_BEATS_NOTES names the twelve drum voices in note order
+# so play_volca calls on the Beats land on a real drum and the AI can pick one by
+# name. (Other Volcas accept the full 0–127 note range via play_volca; Beats is
+# the one device with a fixed per-drum note map.) Documented default — confirm
+# the exact note→drum mapping against the rig.
+VOLCA_BEATS_NOTE_LOW = 36
+VOLCA_BEATS_NOTE_HIGH = 47
+VOLCA_BEATS_NOTES = {
+    "kick": 36,
+    "snare": 38,
+    "lo_tom": 43,
+    "hi_tom": 45,
+    "closed_hat": 42,
+    "open_hat": 46,
+    "clap": 39,
+    "claves": 37,
+    "agogo": 40,
+    "crash": 44,
+}
+
+# Volca Sample ignores MIDI velocity for some parameters (wiring guide §Stage 3
+# quirk 1). When set_volca_param targets one of these params on the sample Volca,
+# the controller documents that velocity has no effect (the param tool sends a
+# value, not a velocity, so this mainly governs the play_volca note path: a note
+# fired at these "parts" should not be expected to scale with velocity).
+VOLCA_SAMPLE_VELOCITY_INSENSITIVE = ("speed", "pitch")
 
 
 # --- Voice assignment (Stage 2 — B26) -------------------------------------

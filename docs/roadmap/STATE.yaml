@@ -6,7 +6,7 @@
 
 status:
   phase: "3 — Stage 3 (Volca texture palette)"
-  cursor: B31              # B30 (play_volca) done → B31 (set_volca_param, deps [B30] done) actionable. B32 (deps [B30]) + B60 (deps B02) + B61-gate (deps B26) also independently actionable.
+  cursor: B32              # B31 (set_volca_param + device quirks) done → B32 (texture-palette prompt/tool-description pass, deps [B30] done) is next. ALSO independently actionable: B40-gate(input) (Squid SysEx chart, deps [B31] now done — a gate, surface+stop), B60 (deps [B02]), B61-gate (deps [B26]).
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -79,7 +79,7 @@ batches:
     depends_on: [B26]
   - id: B31
     title: set_volca_param + device quirks
-    status: pending
+    status: done
     depends_on: [B30]
   - id: B32
     title: Texture-palette prompt/tool-description pass
@@ -402,3 +402,33 @@ hardware_checklist:
      (don't chain >5 deep on a daisy-chain); (3) confirm the SQ-1's tempo agrees with the
      Ableton Link / Pro DJ Link tempo within tolerance. The sync chain is entirely outside
      CI and must be bench-verified end-to-end."
+  - "B31: confirm the Volca FM NRPN addresses against the real Volca FM MIDI
+     implementation chart. set_volca_param('fm', ...) emits the standard 4-message
+     NRPN write CC99(param-MSB)→CC98(param-LSB)→CC6(data-MSB)→CC38(data-LSB); the
+     (MSB,LSB) per param live in VOLCA_FM_NRPN (config.py) and are DOCUMENTED DEFAULTS
+     (all MSB 0; LSB e.g. mod_attack=43, carrier_attack=45, lfo_rate=48, algorithm=50,
+     transpose=39). The byte SEQUENCE/encoding is mock-tested in CI (tests/test_volca_param.py),
+     but the exact NRPN numbers are NOT hardware-verified — cross-check each LSB against the
+     FM's chart and fix VOLCA_FM_NRPN if any differ. NOTE the FM also has a SECOND MIDI mode
+     (the Volca FM listens differently in some firmware/global settings) — confirm the unit is
+     set to receive NRPN, and whether your FM (original vs FM2) uses these same addresses."
+  - "B31: confirm the Volca Beats per-drum NOTE map. The Beats triggers individual drums
+     on MIDI notes 36–47 (VOLCA_BEATS_NOTE_LOW/HIGH, wiring guide §Stage 3); VOLCA_BEATS_NOTES
+     names twelve(-ish) drums to notes (kick=36, clap=39, snare=38, closed_hat=42, lo_tom=43,
+     crash=44, hi_tom=45, open_hat=46, claves=37, agogo=40) as DOCUMENTED DEFAULTS. CI asserts
+     every mapped note is in 36–47 and distinct, but the exact note→drum assignment is NOT
+     hardware-verified — play each note on the real Beats and confirm which drum sounds, then
+     fix VOLCA_BEATS_NOTES. (play_volca on the Beats accepts any 0–127 note for now; the AI is
+     steered to 36–47 via the map + tool text — decide in-studio whether to hard-clamp Beats
+     notes to 36–47 once the map is confirmed.)"
+  - "B31: confirm the Volca Sample velocity caveat + the Volca CC param numbers. Wiring guide
+     §Stage 3 says the Volca Sample ignores MIDI velocity for SOME parameters — coded as
+     VOLCA_SAMPLE_VELOCITY_INSENSITIVE=('speed','pitch'), surfaced in the tool text so the AI
+     shapes those with set_volca_param (a value) not by playing harder. Confirm WHICH Sample
+     params/parts are actually velocity-insensitive on the rig and adjust the tuple. Separately,
+     the per-Volca CC numbers in VOLCA_PARAM_CC (bass/keys/modular cutoff=44 peak=45 lfo_rate=47;
+     beats cutoff=44 decay=53; kick pitch=26 drive=47; nubass cutoff=43 drive=46; sample speed=40
+     pitch=49 attack=14 decay=42; drum select=14 level=17; etc.) are DOCUMENTED DEFAULTS from the
+     Volca series charts — CI tests only the emitted CC bytes/shape (no real port), so cross-check
+     every CC number against each Volca's own MIDI implementation chart and fix VOLCA_PARAM_CC
+     where the rig differs (the maps are intentionally a coherent SUBSET, not the full charts)."

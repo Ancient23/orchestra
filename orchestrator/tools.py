@@ -12,12 +12,23 @@ from .config import (
     PROPHET6_CC,
     VOICE_DEVICES,
     VOICE_ROLES,
+    VOLCA_FM_NRPN,
+    VOLCA_PARAM_CC,
     VOLCAS,
 )
 
 # The `assign_voice` tool lets the AI clear a role (assign nothing to it) as well
 # as point it at a device, so its device enum is the roster plus this sentinel.
 VOICE_CLEAR = "none"
+
+# The full set of parameter names set_volca_param accepts across the rack: the CC
+# params of the CC-driven Volcas plus the Volca FM's NRPN params. The enum is the
+# union (a JSON-Schema enum can't be conditional on `volca`), so the description
+# spells out which params belong to which device and the controller validates the
+# (volca, param) pair. Sorted for a stable, snapshot-friendly tool definition.
+VOLCA_PARAM_NAMES = sorted(
+    {p for params in VOLCA_PARAM_CC.values() for p in params} | set(VOLCA_FM_NRPN)
+)
 
 TOOLS = [
     {
@@ -237,6 +248,39 @@ TOOLS = [
                 "velocity": {"type": "integer", "minimum": 0, "maximum": 127},
             },
             "required": ["volca", "note"],
+        },
+    },
+    {
+        "name": "set_volca_param",
+        "description": (
+            "Set a parameter on one of the nine Korg Volcas to shape its texture "
+            "live (value 0-127). Pick the device with `volca`, the parameter with "
+            "`param`. Each Volca exposes its OWN parameters — sending a param the "
+            "chosen Volca doesn't have is rejected. The CC-driven Volcas: "
+            "bass/keys/modular (cutoff, peak, lfo_rate ...), drum (select, level, "
+            "pitch_1, pitch_2), beats (cutoff, decay, clap_speed), kick (pitch, "
+            "attack, decay, drive), nubass (cutoff, peak, lfo_rate, drive), sample "
+            "(speed, pitch, attack, decay). The Volca FM is special: its parameters "
+            "(transpose, mod_attack, carrier_attack, lfo_rate, algorithm ...) are "
+            "automated over NRPN, handled for you — just set the value. Note: the "
+            "Volca Sample ignores velocity on some parts (speed, pitch), so shape "
+            "those with this tool, not by playing harder. Use small, characterful "
+            "tweaks — the Volcas are seasoning, not the main material."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "volca": {
+                    "type": "string",
+                    "enum": list(VOLCAS),
+                },
+                "param": {
+                    "type": "string",
+                    "enum": VOLCA_PARAM_NAMES,
+                },
+                "value": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["volca", "param", "value"],
         },
     },
     {

@@ -37,6 +37,37 @@ TOOLS = [
         },
     },
     {
+        "name": "launch_mpc_clip",
+        "description": (
+            "Fire a clip/sequence on the Akai MPC Live 2 at (track, scene). "
+            "The MPC is the SECOND pattern source alongside the Force — use it for "
+            "finished beats and breakbeats, a contrasting groove, or a B-section pattern "
+            "that plays against the Force's arrangement. Same 8×8 grid convention as the "
+            "Force: tracks 0-3 = rhythm/percussion, 4-5 = bass/melodic, 6-7 = chords/leads; "
+            "within each track, scenes 0-1 sparse, 2-3 medium, 4-5 full, 6-7 climactic. "
+            "Don't double the Force — let the MPC add or take over a layer, not duplicate it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "track": {"type": "integer", "minimum": 0, "maximum": 7},
+                "scene": {"type": "integer", "minimum": 0, "maximum": 7},
+            },
+            "required": ["track", "scene"],
+        },
+    },
+    {
+        "name": "stop_mpc_track",
+        "description": "Stop a track on the MPC Live 2. Use this to drop an MPC layer out of the mix — silence is a tool.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "track": {"type": "integer", "minimum": 0, "maximum": 7},
+            },
+            "required": ["track"],
+        },
+    },
+    {
         "name": "set_pro3_param",
         "description": (
             "Set a synth parameter on the Sequential Pro 3 (the mono lead/bass voice) "
@@ -115,6 +146,8 @@ Your toolkit is the Force's 8x8 clip matrix plus track stops and section labels.
 - Tracks 6-7: chords, pads, leads
 
 Within each track, scene rows progress in energy: 0-1 sparse, 2-3 medium, 4-5 full, 6-7 climactic.
+
+You also control an Akai MPC Live 2 — a second pattern source alongside the Force — via launch_mpc_clip and stop_mpc_track. It uses the same 8x8 grid convention as the Force. Use it for finished beats and breakbeats or a contrasting groove that plays against the Force arrangement; don't simply double the Force, let the MPC add, take over, or hand off a layer.
 
 You also control a Sequential Pro 3 — a mono analog lead/bass voice — via set_pro3_param. Use it to shape timbre over time: open the filter (cutoff) and add resonance on a build, close it down on a breakdown, lengthen release for tails. Treat these as gradual gestures, not abrupt jumps, and let them track the arrangement energy you set.
 

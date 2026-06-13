@@ -8,6 +8,7 @@ from .clock import BarClock
 from .config import DECISION_INTERVAL_BARS, PERFORMANCE_TARGETS, Config
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener
+from .devices.mpc import MpcController
 from .devices.pro3 import Pro3Controller
 from .state import SessionState
 from .tools import SYSTEM_PROMPT, TOOLS
@@ -82,6 +83,7 @@ def execute_action(
     state: SessionState,
     pro3: "Pro3Controller | None" = None,
     kboard: "KBoardListener | None" = None,
+    mpc: "MpcController | None" = None,
 ) -> None:
     tool = action["tool"]
     inp = action["input"]
@@ -94,6 +96,26 @@ def execute_action(
     elif tool == "stop_force_track":
         force.stop_track(inp["track"])
         state.active_clips = [c for c in state.active_clips if c[0] != inp["track"]]
+
+    elif tool == "launch_mpc_clip":
+        if mpc is not None:
+            mpc.launch_clip(inp["track"], inp["scene"])
+        else:
+            print(f"  ⚠ launch_mpc_clip ignored — no MPC connected ({inp})")
+        # Track MPC clip state regardless so the next decision sees the intent.
+        state.mpc_active_clips = [
+            c for c in state.mpc_active_clips if c[0] != inp["track"]
+        ]
+        state.mpc_active_clips.append([inp["track"], inp["scene"]])
+
+    elif tool == "stop_mpc_track":
+        if mpc is not None:
+            mpc.stop_track(inp["track"])
+        else:
+            print(f"  ⚠ stop_mpc_track ignored — no MPC connected ({inp})")
+        state.mpc_active_clips = [
+            c for c in state.mpc_active_clips if c[0] != inp["track"]
+        ]
 
     elif tool == "set_pro3_param":
         if pro3 is not None:
@@ -139,6 +161,7 @@ async def loop_ai(
     decision_interval_bars: int = DECISION_INTERVAL_BARS,
     pro3: "Pro3Controller | None" = None,
     kboard: "KBoardListener | None" = None,
+    mpc: "MpcController | None" = None,
 ) -> None:
     """Claude-driven decisions every decision_interval_bars bars.
 
@@ -180,7 +203,7 @@ async def loop_ai(
             kboard.clear()
 
         for action in actions:
-            execute_action(action, force, state, pro3, kboard)
+            execute_action(action, force, state, pro3, kboard, mpc)
 
         if actions:
             state.bars_since_change = 0

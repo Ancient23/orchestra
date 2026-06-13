@@ -97,9 +97,10 @@ orchestrator/
 ├── agent.py           # Claude API loop, executor, run loops
 └── devices/
     ├── force.py       # Akai Force MIDI controller
+    ├── mpc.py         # Akai MPC Live 2 (second clip/sequence grid, B23)
     ├── pro3.py        # Sequential Pro 3 (CC + note forward)
     └── kboard.py      # K-Board Pro 4 listener/performance handler
-                       # (mpc.py / volca.py / prodj.py / ... arrive in Stage 2)
+                       # (volca.py / prodj.py / ... arrive later in Stage 2/3)
 ```
 
 ---

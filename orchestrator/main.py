@@ -30,6 +30,7 @@ from .clock import make_clock
 from .config import Config
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener
+from .devices.mpc import MpcController
 from .devices.pro3 import Pro3Controller
 from .midi import MidoBackend, MidoInputBackend
 
@@ -99,6 +100,15 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
     except RuntimeError as e:
         print(f"Note: Pro 3 not connected, parameter control disabled. ({e})")
 
+    # The MPC Live 2 is optional too (Stage 2 second pattern source): if its USB
+    # port isn't present, run without it and let launch_mpc_clip/stop_mpc_track
+    # degrade to a warning rather than failing to start.
+    mpc = None
+    try:
+        mpc = MpcController(MidoBackend.from_hint(config.mpc_port_hint))
+    except RuntimeError as e:
+        print(f"Note: MPC not connected, MPC pattern control disabled. ({e})")
+
     # The K-Board is optional too: without it the loop just runs with an empty
     # user_input (the AI leads). When present, run it in the configured mode
     # (default "listening"; "performance" forwards notes to a target synth).
@@ -127,7 +137,13 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
     try:
         asyncio.run(
             loop_ai(
-                force, bar_clock, agent, config.decision_interval_bars, pro3, kboard
+                force,
+                bar_clock,
+                agent,
+                config.decision_interval_bars,
+                pro3,
+                kboard,
+                mpc,
             )
         )
     except KeyboardInterrupt:
@@ -138,3 +154,5 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
             pro3.close()
         if kboard is not None:
             kboard.close()
+        if mpc is not None:
+            mpc.close()

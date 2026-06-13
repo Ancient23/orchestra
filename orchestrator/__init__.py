@@ -32,6 +32,10 @@ from .config import (
     KBOARD_MODES,
     KBOARD_PORT_HINT,
     MODEL,
+    MPC_CLIP_BASE_NOTE,
+    MPC_CONTROL_CH,
+    MPC_PORT_HINT,
+    MPC_STOP_BASE_NOTE,
     PERFORMANCE_TARGET,
     PERFORMANCE_TARGETS,
     PRO3_CC,
@@ -41,6 +45,7 @@ from .config import (
 )
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener, describe_chord, note_name
+from .devices.mpc import MpcController
 from .devices.pro3 import Pro3Controller
 from .main import app, cmd_ai, cmd_list_ports, cmd_random
 from .midi import (
@@ -66,6 +71,10 @@ __all__ = [
     "FORCE_CONTROL_CH",
     "FORCE_CLIP_BASE_NOTE",
     "FORCE_STOP_BASE_NOTE",
+    "MPC_PORT_HINT",
+    "MPC_CONTROL_CH",
+    "MPC_CLIP_BASE_NOTE",
+    "MPC_STOP_BASE_NOTE",
     "PRO3_PORT_HINT",
     "PRO3_CHANNEL",
     "PRO3_CC",
@@ -91,6 +100,7 @@ __all__ = [
     "SessionState",
     # devices
     "ForceController",
+    "MpcController",
     "Pro3Controller",
     "KBoardListener",
     "note_name",

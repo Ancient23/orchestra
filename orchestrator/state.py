@@ -14,6 +14,10 @@ class SessionState:
     section: str = "intro"
     energy: str = "low"
     active_clips: list = field(default_factory=list)
+    # Clips currently launched on the MPC Live 2 (second pattern source, B23),
+    # tracked separately from the Force's `active_clips` so the AI sees both
+    # grids' state. Same [track, scene] shape as `active_clips`.
+    mpc_active_clips: list = field(default_factory=list)
     last_actions: list = field(default_factory=list)
     # Rolling summary of what the human just played on the K-Board (listening
     # mode). Empty when nothing was played since the last decision. The Listener

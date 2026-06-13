@@ -64,6 +64,20 @@ KBOARD_MODES = ("listening", "performance")
 PERFORMANCE_TARGETS = ("pro3",)
 PERFORMANCE_TARGET = "pro3"  # initial target before the AI re-routes
 
+# --- Akai MPC Live 2 (Stage 2 — second pattern source / beat playback) -----
+# The MPC Live 2 joins at Stage 2 as a standalone beat/finished-material player
+# and a SECOND pattern source alongside the Force (wiring guide §Stage 2). It
+# connects over its own USB-B port and is driven exactly like the Force: clip /
+# sequence launches are MIDI note_on messages on a dedicated control channel,
+# MIDI-Learned on the MPC so note `MPC_CLIP_BASE_NOTE + 8*track + scene`
+# addresses any (track, scene) cell. The note-map convention mirrors the Force's
+# so the AI reasons about both grids the same way. These defaults must be
+# confirmed against the real MPC's MIDI map (see hardware_checklist).
+MPC_PORT_HINT = "MPC"  # substring match on the MPC Live 2's USB MIDI port name
+MPC_CONTROL_CH = 14  # 0-indexed: MIDI channel 15 (distinct from the Force's 16)
+MPC_CLIP_BASE_NOTE = 36  # note 36 = (track 0, scene 0); same convention as Force
+MPC_STOP_BASE_NOTE = 100  # note 100 = stop track 0; same convention as Force
+
 PRO3_CC = {
     "cutoff": 74,  # MIDI-standard Brightness (Pro 3 Filter 1 cutoff)
     "resonance": 71,  # MIDI-standard Harmonic Content (Pro 3 Filter 1 resonance)
@@ -89,6 +103,7 @@ class Config:
     bpm: float = DEFAULT_BPM
     clock: str = DEFAULT_CLOCK
     force_port_hint: str = FORCE_PORT_HINT
+    mpc_port_hint: str = MPC_PORT_HINT
     pro3_port_hint: str = PRO3_PORT_HINT
     pro3_channel: int = PRO3_CHANNEL
     kboard_port_hint: str = KBOARD_PORT_HINT
@@ -122,6 +137,7 @@ class Config:
             bpm=float(env.get("ORCH_BPM", defaults.bpm)),
             clock=env.get("ORCH_CLOCK", defaults.clock),
             force_port_hint=env.get("ORCH_FORCE_PORT_HINT", defaults.force_port_hint),
+            mpc_port_hint=env.get("ORCH_MPC_PORT_HINT", defaults.mpc_port_hint),
             pro3_port_hint=env.get("ORCH_PRO3_PORT_HINT", defaults.pro3_port_hint),
             pro3_channel=int(env.get("ORCH_PRO3_CHANNEL", defaults.pro3_channel)),
             kboard_port_hint=env.get(

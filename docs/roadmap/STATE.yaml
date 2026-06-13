@@ -6,7 +6,7 @@
 
 status:
   phase: "2 — Stage 2 devices"
-  cursor: B23              # B22 done; B23/B24/B25 (controllers) all actionable — depend_on [B20]
+  cursor: B24              # B23 done; B24 (Pro 2) + B25 (Prophet-6) actionable — depend_on [B20]
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -59,7 +59,7 @@ batches:
     depends_on: [B20]
   - id: B23
     title: MPC Live 2 controller + tools
-    status: pending
+    status: done
     depends_on: [B20]
   - id: B24
     title: Sequential Pro 2 controller + tools
@@ -324,3 +324,16 @@ hardware_checklist:
      .enabled/.tempo/.beat properties, await sync(beat, offset=0)) but the binary wheel was
      NOT installed in CI — sanity-check those member names against the installed aalink the
      first time you run --clock link, and adjust LinkClock if a version differs."
+  - "B23: MIDI-Learn the MPC Live 2 clip/sequence grid to the orchestrator's note map
+     (wiring guide Stage 2 step 5 — 'same pattern as Force'). The controller sends note_on
+     at MPC_CLIP_BASE_NOTE + 8*track + scene (base 36) for launches and MPC_STOP_BASE_NOTE +
+     track (base 100) for stops, on MPC_CONTROL_CH (default 14 = MIDI ch 15, deliberately
+     DISTINCT from the Force's ch 16 so they can share a bus). Confirm: (1) on the real MPC,
+     map the clip/sequence-launch pads + stops to those exact notes on that channel (or set
+     ORCH_MPC_PORT_HINT / adjust MPC_CONTROL_CH if the rig wants a different channel);
+     (2) the MPC's USB MIDI port name contains 'MPC' (ORCH_MPC_PORT_HINT substring match) —
+     adjust if macOS exposes it as e.g. 'Akai MPC Live II'; (3) the MPC is in the SAME Ableton
+     Link session as the Mac + Force and agrees on tempo/phase (wiring guide Stage 2 step 4)
+     so its sequences launch on the shared bar boundary, not drifting. Tests cover only the
+     emitted-bytes contract via FakeMidiBackend (no real port); the live MIDI-map + Link sync
+     are unverified in CI."

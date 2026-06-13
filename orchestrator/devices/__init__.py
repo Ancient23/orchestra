@@ -8,11 +8,13 @@ volcas, Pro DJ Link) alongside these per the software-stack layout.
 from .force import ForceController
 from .kboard import KBoardListener, describe_chord, note_name
 from .mpc import MpcController
+from .pro2 import Pro2Controller
 from .pro3 import Pro3Controller
 
 __all__ = [
     "ForceController",
     "MpcController",
+    "Pro2Controller",
     "Pro3Controller",
     "KBoardListener",
     "describe_chord",

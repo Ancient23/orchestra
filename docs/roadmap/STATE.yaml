@@ -6,7 +6,7 @@
 
 status:
   phase: "2 — Stage 2 devices"
-  cursor: B24              # B23 done; B24 (Pro 2) + B25 (Prophet-6) actionable — depend_on [B20]
+  cursor: B25              # B24 done; B25 (Prophet-6) actionable — depends_on [B20]
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -63,7 +63,7 @@ batches:
     depends_on: [B20]
   - id: B24
     title: Sequential Pro 2 controller + tools
-    status: pending
+    status: done
     depends_on: [B20]
   - id: B25
     title: Prophet-6 controller + tools
@@ -337,3 +337,19 @@ hardware_checklist:
      so its sequences launch on the shared bar boundary, not drifting. Tests cover only the
      emitted-bytes contract via FakeMidiBackend (no real port); the live MIDI-map + Link sync
      are unverified in CI."
+  - "B24: confirm the Pro 2's global MIDI RECEIVE CHANNEL matches PRO2_CHANNEL
+     (default 1 = MIDI ch 2, deliberately DISTINCT from the Pro 3's ch 1 so both
+     Sequential synths are addressed independently over the mioXM). The wiring guide
+     §Stage 2 step 2 says 'set MIDI receive channel to match what mioXM Out 2 sends' —
+     so set the Pro 2's receive channel == what the mioXM DIN Out 2 port transmits, and
+     point ORCH_PRO2_CHANNEL at it if the rig differs. Also confirm: (1) the Pro 2's MIDI
+     port name contains 'Pro 2' (ORCH_PRO2_PORT_HINT substring match) — over the mioXM it
+     will likely enumerate as the mioXM's DIN-port-2 name, NOT a literal 'Pro 2', so adjust
+     the hint to that port name; (2) the Pro 2 is set to SOUND from received MIDI notes
+     (play_pro2_note sends note_on/note_off) and honors the PRO2_CC numbers — these mirror
+     the Pro 3's defaults (cutoff=74, resonance=71, env_amount=47, attack=73, decay=75,
+     release=72, lfo_rate=76, lfo_amount=77); cross-check against the Pro 2 manual's MIDI/NRPN
+     implementation table, as several Pro 2 params may be NRPN-only and need an NRPN path
+     instead of plain CC (revisit PRO2_CC / add an NRPN path if so). Tests cover only the
+     emitted-bytes contract via FakeMidiBackend (no real port); the live channel/port-name/
+     note-sounding + CC map are unverified in CI."

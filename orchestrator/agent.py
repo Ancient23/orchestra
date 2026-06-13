@@ -9,6 +9,7 @@ from .config import DECISION_INTERVAL_BARS, PERFORMANCE_TARGETS, Config
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener
 from .devices.mpc import MpcController
+from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
 from .state import SessionState
 from .tools import SYSTEM_PROMPT, TOOLS
@@ -84,6 +85,7 @@ def execute_action(
     pro3: "Pro3Controller | None" = None,
     kboard: "KBoardListener | None" = None,
     mpc: "MpcController | None" = None,
+    pro2: "Pro2Controller | None" = None,
 ) -> None:
     tool = action["tool"]
     inp = action["input"]
@@ -122,6 +124,23 @@ def execute_action(
             pro3.set_param(inp["param"], inp["value"])
         else:
             print(f"  ⚠ set_pro3_param ignored — no Pro 3 connected ({inp})")
+
+    elif tool == "play_pro2_note":
+        note = inp["note"]
+        velocity = inp.get("velocity", 100)
+        if pro2 is not None:
+            pro2.play_note(note, velocity)
+        else:
+            print(f"  ⚠ play_pro2_note ignored — no Pro 2 connected ({inp})")
+        # Track the Pro 2's current note regardless so the next decision sees it
+        # (mono voice → at most one note held).
+        state.pro2_note = note
+
+    elif tool == "set_pro2_param":
+        if pro2 is not None:
+            pro2.set_param(inp["param"], inp["value"])
+        else:
+            print(f"  ⚠ set_pro2_param ignored — no Pro 2 connected ({inp})")
 
     elif tool == "set_performance_target":
         target = inp["target"]
@@ -162,6 +181,7 @@ async def loop_ai(
     pro3: "Pro3Controller | None" = None,
     kboard: "KBoardListener | None" = None,
     mpc: "MpcController | None" = None,
+    pro2: "Pro2Controller | None" = None,
 ) -> None:
     """Claude-driven decisions every decision_interval_bars bars.
 
@@ -203,7 +223,7 @@ async def loop_ai(
             kboard.clear()
 
         for action in actions:
-            execute_action(action, force, state, pro3, kboard, mpc)
+            execute_action(action, force, state, pro3, kboard, mpc, pro2)
 
         if actions:
             state.bars_since_change = 0

@@ -31,6 +31,7 @@ from .config import Config
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener
 from .devices.mpc import MpcController
+from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
 from .midi import MidoBackend, MidoInputBackend
 
@@ -109,6 +110,17 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
     except RuntimeError as e:
         print(f"Note: MPC not connected, MPC pattern control disabled. ({e})")
 
+    # The Pro 2 is optional too (Stage 2 second mono/paraphonic voice): if its
+    # MIDI port isn't present, run without it and let play_pro2_note /
+    # set_pro2_param degrade to a warning rather than failing to start.
+    pro2 = None
+    try:
+        pro2 = Pro2Controller(
+            MidoBackend.from_hint(config.pro2_port_hint), channel=config.pro2_channel
+        )
+    except RuntimeError as e:
+        print(f"Note: Pro 2 not connected, Pro 2 voice disabled. ({e})")
+
     # The K-Board is optional too: without it the loop just runs with an empty
     # user_input (the AI leads). When present, run it in the configured mode
     # (default "listening"; "performance" forwards notes to a target synth).
@@ -144,6 +156,7 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
                 pro3,
                 kboard,
                 mpc,
+                pro2,
             )
         )
     except KeyboardInterrupt:
@@ -156,3 +169,5 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
             kboard.close()
         if mpc is not None:
             mpc.close()
+        if pro2 is not None:
+            pro2.close()

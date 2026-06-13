@@ -5,7 +5,7 @@ Tool definitions are organized by device; the executor that runs them lives in
 vocabulary always matches what the controllers actually accept.
 """
 
-from .config import PERFORMANCE_TARGETS, PRO3_CC
+from .config import PERFORMANCE_TARGETS, PRO2_CC, PRO3_CC
 
 TOOLS = [
     {
@@ -91,6 +91,47 @@ TOOLS = [
         },
     },
     {
+        "name": "play_pro2_note",
+        "description": (
+            "Play a pitched note on the Sequential Pro 2 — a SECOND mono/paraphonic "
+            "voice alongside the Pro 3. Send a MIDI note number (0-127, middle C = 60) "
+            "and velocity (0-127). Use it for a melodic line, a bass note, or a stab "
+            "that contrasts with the Pro 3 — don't simply double the Pro 3, give it its "
+            "own role (e.g. Pro 3 = bass, Pro 2 = a counter-melody or arp). The note "
+            "sounds until you stop it; a follow-up call to the same note re-triggers it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "note": {"type": "integer", "minimum": 0, "maximum": 127},
+                "velocity": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["note"],
+        },
+    },
+    {
+        "name": "set_pro2_param",
+        "description": (
+            "Set a synth parameter on the Sequential Pro 2 (the second mono/paraphonic "
+            "voice) via MIDI CC. Value is 0-127. Same params as the Pro 3: "
+            "cutoff (filter brightness), resonance, env_amount (filter envelope depth), "
+            "attack, decay, release, lfo_rate, lfo_amount. Use it to shape the Pro 2's "
+            "timbre over time — give it a distinct character from the Pro 3. "
+            "Move parameters gradually for musical gestures rather than jumping to extremes."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "param": {
+                    "type": "string",
+                    "enum": sorted(PRO2_CC),
+                },
+                "value": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["param", "value"],
+        },
+    },
+    {
         "name": "set_performance_target",
         "description": (
             "Choose which synth the human's K-Board playing is routed to in performance mode. "
@@ -150,6 +191,8 @@ Within each track, scene rows progress in energy: 0-1 sparse, 2-3 medium, 4-5 fu
 You also control an Akai MPC Live 2 — a second pattern source alongside the Force — via launch_mpc_clip and stop_mpc_track. It uses the same 8x8 grid convention as the Force. Use it for finished beats and breakbeats or a contrasting groove that plays against the Force arrangement; don't simply double the Force, let the MPC add, take over, or hand off a layer.
 
 You also control a Sequential Pro 3 — a mono analog lead/bass voice — via set_pro3_param. Use it to shape timbre over time: open the filter (cutoff) and add resonance on a build, close it down on a breakdown, lengthen release for tails. Treat these as gradual gestures, not abrupt jumps, and let them track the arrangement energy you set.
+
+You also control a Sequential Pro 2 — a SECOND mono/paraphonic voice alongside the Pro 3 — via play_pro2_note (play pitched notes) and set_pro2_param (shape timbre, same params as the Pro 3). The Pro 2 plays melodic content directly: give it its own role rather than doubling the Pro 3 (e.g. Pro 3 = bass, Pro 2 = a counter-melody, arp, or chord stab). Voice it distinctly from the Pro 3 with set_pro2_param.
 
 A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
 

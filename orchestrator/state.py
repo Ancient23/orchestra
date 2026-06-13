@@ -18,6 +18,10 @@ class SessionState:
     # tracked separately from the Force's `active_clips` so the AI sees both
     # grids' state. Same [track, scene] shape as `active_clips`.
     mpc_active_clips: list = field(default_factory=list)
+    # The MIDI note the Pro 2 (second mono/paraphonic voice, B24) was last asked
+    # to play, or None when it has been silenced. Mono voice → at most one note;
+    # echoed in state so the next decision sees what the Pro 2 is currently doing.
+    pro2_note: int | None = None
     last_actions: list = field(default_factory=list)
     # Rolling summary of what the human just played on the K-Board (listening
     # mode). Empty when nothing was played since the last decision. The Listener

@@ -78,9 +78,42 @@ MPC_CONTROL_CH = 14  # 0-indexed: MIDI channel 15 (distinct from the Force's 16)
 MPC_CLIP_BASE_NOTE = 36  # note 36 = (track 0, scene 0); same convention as Force
 MPC_STOP_BASE_NOTE = 100  # note 100 = stop track 0; same convention as Force
 
+# --- Sequential Pro 2 (Stage 2 — second mono/paraphonic voice) -------------
+# The Pro 2 joins at Stage 2 as a SECOND melodic mono/paraphonic voice alongside
+# the Pro 3 (wiring guide §Stage 2). It is driven entirely over MIDI via the
+# mioXM (DIN Out 2 → Pro 2 MIDI In): it receives both pitched notes (note_on /
+# note_off — the AI plays lines/stabs/bass on it) and parameter changes (CC —
+# the AI shapes its timbre). Its receive channel is the Pro 2's global MIDI
+# channel; the default here is channel 2 (0-indexed 1), DISTINCT from the Pro 3's
+# channel 1 so both Sequential synths can be addressed independently over the
+# mioXM. The wiring guide says: "set MIDI receive channel to match what mioXM
+# Out 2 sends" — confirm against the rig (see hardware_checklist).
+#
+# PRO2_CC mirrors PRO3_CC's friendly-name → CC layout (the Pro 2 is a Sequential
+# analog synth that honors the same MIDI-standard sound-controller CCs — 74
+# "Brightness", 71 "Harmonic Content" — with a coherent guess for the rest).
+# EVERY number here must be confirmed against the real Pro 2 (MIDI/NRPN table in
+# its manual / Global settings) before a studio session — see hardware_checklist.
+PRO2_PORT_HINT = "Pro 2"  # substring match on the Pro 2's MIDI port name
+PRO2_CHANNEL = 1  # 0-indexed: MIDI channel 2 (distinct from the Pro 3's ch 1)
+
 PRO3_CC = {
     "cutoff": 74,  # MIDI-standard Brightness (Pro 3 Filter 1 cutoff)
     "resonance": 71,  # MIDI-standard Harmonic Content (Pro 3 Filter 1 resonance)
+    "env_amount": 47,  # Filter envelope amount
+    "attack": 73,  # MIDI-standard Attack Time (amp/filter env attack)
+    "decay": 75,  # Decay time
+    "release": 72,  # MIDI-standard Release Time
+    "lfo_rate": 76,  # LFO 1 frequency / rate
+    "lfo_amount": 77,  # LFO 1 amount to destination
+}
+
+# Pro 2 parameter → CC map. Same friendly names / standard sound-controller CCs
+# as PRO3_CC (both are Sequential analog synths); kept as its own dict so the
+# two synths can diverge once confirmed against each hardware's MIDI table.
+PRO2_CC = {
+    "cutoff": 74,  # MIDI-standard Brightness (Pro 2 low-pass filter cutoff)
+    "resonance": 71,  # MIDI-standard Harmonic Content (filter resonance)
     "env_amount": 47,  # Filter envelope amount
     "attack": 73,  # MIDI-standard Attack Time (amp/filter env attack)
     "decay": 75,  # Decay time
@@ -106,6 +139,8 @@ class Config:
     mpc_port_hint: str = MPC_PORT_HINT
     pro3_port_hint: str = PRO3_PORT_HINT
     pro3_channel: int = PRO3_CHANNEL
+    pro2_port_hint: str = PRO2_PORT_HINT
+    pro2_channel: int = PRO2_CHANNEL
     kboard_port_hint: str = KBOARD_PORT_HINT
     kboard_mode: str = KBOARD_MODE
     performance_target: str = PERFORMANCE_TARGET
@@ -140,6 +175,8 @@ class Config:
             mpc_port_hint=env.get("ORCH_MPC_PORT_HINT", defaults.mpc_port_hint),
             pro3_port_hint=env.get("ORCH_PRO3_PORT_HINT", defaults.pro3_port_hint),
             pro3_channel=int(env.get("ORCH_PRO3_CHANNEL", defaults.pro3_channel)),
+            pro2_port_hint=env.get("ORCH_PRO2_PORT_HINT", defaults.pro2_port_hint),
+            pro2_channel=int(env.get("ORCH_PRO2_CHANNEL", defaults.pro2_channel)),
             kboard_port_hint=env.get(
                 "ORCH_KBOARD_PORT_HINT", defaults.kboard_port_hint
             ),

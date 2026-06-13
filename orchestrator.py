@@ -37,9 +37,17 @@ app = typer.Typer(no_args_is_help=True)
 
 # ---------------------------------------------------------------------------
 # Configuration
+#
+# All tunables live on a single `Config` dataclass resolved once at startup.
+# `Config.from_env()` reads optional `ORCH_*` environment overrides so the same
+# code runs in different rooms/tempos without edits. The module-level constants
+# below are the defaults (and the fixed MIDI map the Force is MIDI-Learned to);
+# they stay importable for tests and controllers.
 # ---------------------------------------------------------------------------
 
-MODEL = "claude-opus-4-7"
+# Current Claude model id (see the `claude-api` skill / Anthropic docs — do not
+# guess). Opus 4.8 is the current Opus-tier model; the starter pinned 4.7.
+MODEL = "claude-opus-4-8"
 DECISION_INTERVAL_BARS = 8
 DEFAULT_BPM = 124.0
 
@@ -47,6 +55,33 @@ FORCE_PORT_HINT = "Force"  # substring match on MIDI port name
 FORCE_CONTROL_CH = 15  # 0-indexed: MIDI channel 16
 FORCE_CLIP_BASE_NOTE = 36  # note 36 = (track 0, scene 0)
 FORCE_STOP_BASE_NOTE = 100  # note 100 = stop track 0
+
+
+@dataclass
+class Config:
+    """Resolved orchestrator configuration. One source of truth for tunables.
+
+    Use `Config.from_env()` to apply `ORCH_*` environment overrides on top of
+    the defaults; construct directly (e.g. in tests) to pin exact values.
+    """
+
+    model: str = MODEL
+    decision_interval_bars: int = DECISION_INTERVAL_BARS
+    bpm: float = DEFAULT_BPM
+    force_port_hint: str = FORCE_PORT_HINT
+
+    @classmethod
+    def from_env(cls, env: dict | None = None) -> "Config":
+        env = os.environ if env is None else env
+        defaults = cls()
+        return cls(
+            model=env.get("ORCH_MODEL", defaults.model),
+            decision_interval_bars=int(
+                env.get("ORCH_DECISION_INTERVAL_BARS", defaults.decision_interval_bars)
+            ),
+            bpm=float(env.get("ORCH_BPM", defaults.bpm)),
+            force_port_hint=env.get("ORCH_FORCE_PORT_HINT", defaults.force_port_hint),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -275,14 +310,26 @@ Respond with 1-3 tool calls per decision cycle. Brief reasoning is welcome but t
 
 
 class MusicAgent:
-    def __init__(self):
+    def __init__(self, config: Config | None = None):
+        self.config = config or Config()
         self.client = AsyncAnthropic()
 
     async def decide(self, state: SessionState) -> list[dict]:
+        # Prompt caching: tools + system are byte-identical every cycle, so put a
+        # cache_control breakpoint on the (last) system block. Render order is
+        # tools -> system -> messages, so this caches tools + system together;
+        # only the per-cycle state in the user turn stays uncached. The volatile
+        # state goes after the breakpoint, never in the cached prefix.
         message = await self.client.messages.create(
-            model=MODEL,
+            model=self.config.model,
             max_tokens=1024,
-            system=SYSTEM_PROMPT,
+            system=[
+                {
+                    "type": "text",
+                    "text": SYSTEM_PROMPT,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
             tools=TOOLS,
             messages=[
                 {
@@ -342,17 +389,22 @@ async def loop_random(force: ForceController, clock: BarClock) -> None:
         force.launch_clip(track=random.randint(0, 3), scene=random.randint(0, 7))
 
 
-async def loop_ai(force: ForceController, clock: BarClock, agent: MusicAgent) -> None:
-    """Claude-driven decisions every DECISION_INTERVAL_BARS bars."""
+async def loop_ai(
+    force: ForceController,
+    clock: BarClock,
+    agent: MusicAgent,
+    decision_interval_bars: int = DECISION_INTERVAL_BARS,
+) -> None:
+    """Claude-driven decisions every decision_interval_bars bars."""
     state = SessionState(bpm=clock.bpm, bar=0, bars_since_change=0)
     print(
-        f"AI mode @ {clock.bpm} BPM, decisions every {DECISION_INTERVAL_BARS} bars. Ctrl-C to stop."
+        f"AI mode @ {clock.bpm} BPM, decisions every {decision_interval_bars} bars. Ctrl-C to stop."
     )
 
     while True:
-        await clock.sync(quantum_bars=DECISION_INTERVAL_BARS)
+        await clock.sync(quantum_bars=decision_interval_bars)
         state.bar = int(clock.bar)
-        state.bars_since_change += DECISION_INTERVAL_BARS
+        state.bars_since_change += decision_interval_bars
 
         print(
             f"\n--- bar {state.bar} | section={state.section} energy={state.energy} ---"
@@ -388,10 +440,11 @@ def cmd_list_ports():
 
 
 @app.command(name="random")
-def cmd_random(bpm: float = DEFAULT_BPM):
+def cmd_random(bpm: float | None = None):
     """Run the random-picker hello-world loop."""
-    force = ForceController(MidoBackend.from_hint(FORCE_PORT_HINT))
-    clock = BarClock(bpm=bpm)
+    config = Config.from_env()
+    force = ForceController(MidoBackend.from_hint(config.force_port_hint))
+    clock = BarClock(bpm=bpm if bpm is not None else config.bpm)
     try:
         asyncio.run(loop_random(force, clock))
     except KeyboardInterrupt:
@@ -401,17 +454,18 @@ def cmd_random(bpm: float = DEFAULT_BPM):
 
 
 @app.command(name="ai")
-def cmd_ai(bpm: float = DEFAULT_BPM):
+def cmd_ai(bpm: float | None = None):
     """Run the Claude-driven orchestrator."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
         print("Error: set ANTHROPIC_API_KEY in your environment.")
         raise typer.Exit(1)
 
-    force = ForceController(MidoBackend.from_hint(FORCE_PORT_HINT))
-    clock = BarClock(bpm=bpm)
-    agent = MusicAgent()
+    config = Config.from_env()
+    force = ForceController(MidoBackend.from_hint(config.force_port_hint))
+    clock = BarClock(bpm=bpm if bpm is not None else config.bpm)
+    agent = MusicAgent(config)
     try:
-        asyncio.run(loop_ai(force, clock, agent))
+        asyncio.run(loop_ai(force, clock, agent, config.decision_interval_bars))
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:

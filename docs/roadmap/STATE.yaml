@@ -6,7 +6,7 @@
 
 status:
   phase: "0 — Foundation"
-  cursor: B01              # next batch the loop should attempt
+  cursor: B02              # next batch the loop should attempt
   last_sentinel: CONTINUE  # set by the most recent iteration
   consecutive_failures: 0
   updated: 2026-06-13
@@ -21,7 +21,7 @@ batches:
     depends_on: []
   - id: B01
     title: Config consolidation, model id, prompt caching
-    status: pending
+    status: done
     depends_on: [B00]
   - id: B02
     title: Injectable Anthropic client + offline agent test

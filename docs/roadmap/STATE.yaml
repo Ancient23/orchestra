@@ -5,9 +5,9 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "3 — Stage 3 (Volca texture palette) COMPLETE; B60 (live failure-mode handling) done out of order → next is Stage 4 (Toraiz Squid), still blocked on the B40 input gate"
-  cursor: B40              # B60 (live failure-mode handling, deps [B02]) taken OUT OF ORDER and done — cursor intentionally LEFT at B40, the next thing to attempt. B40 is a GATE(input) (Squid SysEx implementation chart, deps [B31] done) — a worker must SURFACE the request and STOP, not invent the format. The ONLY remaining actionable work is now two gates: B40 (Squid input) and B61 (web-UI decision, deps [B26]); B62 sits behind B61.
-  last_sentinel: CONTINUE  # this iteration completed B60 (a non-gate batch); the NEXT attempt hits the B40 input gate (no non-gate work remains)
+  phase: "3 — Stage 3 (Volca texture palette) COMPLETE; B60 (live failure-mode handling) + B61 gate (resolved: build web UI) + B62 (FastAPI+htmx live dashboard) all done → the ONLY remaining work is Stage 4 (Toraiz Squid), blocked on the B40 input gate"
+  cursor: B40              # B61 web-UI gate RESOLVED (build now) and B62 (web dashboard) IMPLEMENTED this iteration. Cursor now points at B40 — the last remaining actionable item, a GATE(input) (Squid SysEx implementation chart, deps [B31] done): a worker must SURFACE the request for the Toraiz Squid MIDI implementation chart / SysEx pattern-dump spec and STOP, not invent the format. The whole Squid/DJ chain B41→B42→B50→B51 sits behind it. No non-gate work remains.
+  last_sentinel: CONTINUE  # this iteration resolved the B61 gate (commit 1) and implemented B62 (commit 2), both non-gate; the NEXT attempt hits the B40 input gate (no non-gate work remains)
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -117,7 +117,7 @@ batches:
     depends_on: [B26]
   - id: B62
     title: Web dashboard (only if B61 = yes)
-    status: pending
+    status: done          # B61 resolved "build now" → FastAPI + htmx live dashboard shipped
     depends_on: [B61]
 
 # Open gates awaiting a human answer. The worker writes the verbatim question + options here

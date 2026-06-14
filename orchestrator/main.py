@@ -21,6 +21,7 @@ across scenes, by 8 across tracks. Track stops mapped to notes 100-107.
 
 import asyncio
 import os
+import threading
 
 import mido
 import typer
@@ -36,6 +37,7 @@ from .devices.pro3 import Pro3Controller
 from .devices.prophet6 import Prophet6Controller
 from .devices.volca import VolcaController
 from .midi import MidoBackend, MidoInputBackend
+from .state import SessionState
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -73,13 +75,25 @@ def cmd_random(bpm: float | None = None, clock: str | None = None):
 
 
 @app.command(name="ai")
-def cmd_ai(bpm: float | None = None, clock: str | None = None):
+def cmd_ai(
+    bpm: float | None = None,
+    clock: str | None = None,
+    web: bool = False,
+    web_port: int = 8000,
+):
     """Run the Claude-driven orchestrator.
 
     --clock link|manual selects the bar clock (default manual). `link` syncs to
     an Ableton Link session and needs the optional `aalink` dependency
     (`uv pip install 'orchestra[link]'`); choosing it without aalink installed
     raises a clear error at startup.
+
+    --web (off by default, B62) ALSO starts the FastAPI + htmx live dashboard on
+    --web-port (default 8000), sharing one SessionState with the loop: a live
+    status view at http://127.0.0.1:<port>/ plus human overrides (force
+    section/energy, mute/unmute the AI). Needs the optional `web` extra
+    (`uv pip install 'orchestra[web]'`); without it, --web errors clearly while
+    the headless loop is unaffected.
     """
     if not os.environ.get("ANTHROPIC_API_KEY"):
         print("Error: set ANTHROPIC_API_KEY in your environment.")
@@ -170,6 +184,31 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
     except RuntimeError as e:
         print(f"Note: K-Board not connected, listening mode disabled. ({e})")
 
+    # Web dashboard (B62): off by default. When --web is set, build a shared
+    # SessionControl (carries the live SessionState + override queue + mute flag),
+    # start the FastAPI server in a daemon thread, and hand the SAME control to
+    # the loop so the page sees live state and /intent overrides feed the loop.
+    # The web module is import-guarded — importing it without the optional `web`
+    # extra raises a clear error, which we surface as a clean CLI exit.
+    control = None
+    if web:
+        try:
+            from .state import SessionControl
+            from .web import serve
+        except RuntimeError as e:
+            print(f"Error: {e}")
+            raise typer.Exit(1) from e
+        control = SessionControl(
+            SessionState(bpm=bar_clock.bpm, bar=0, bars_since_change=0)
+        )
+        threading.Thread(
+            target=serve,
+            args=(control,),
+            kwargs={"port": web_port},
+            daemon=True,
+        ).start()
+        print(f"Web dashboard: http://127.0.0.1:{web_port}/")
+
     try:
         asyncio.run(
             loop_ai(
@@ -183,6 +222,7 @@ def cmd_ai(bpm: float | None = None, clock: str | None = None):
                 pro2,
                 prophet6,
                 volca,
+                control,
             )
         )
     except KeyboardInterrupt:

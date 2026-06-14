@@ -1,9 +1,10 @@
-"""Session state — what the AI sees each cycle."""
+"""Session state — what the AI sees each cycle, plus the loop↔web bridge."""
 
 import json
+import threading
 from dataclasses import asdict, dataclass, field
 
-from .config import DEFAULT_VOICE_ASSIGNMENTS, PERFORMANCE_TARGET
+from .config import DEFAULT_VOICE_ASSIGNMENTS, ENERGIES, PERFORMANCE_TARGET, SECTIONS
 
 
 @dataclass
@@ -54,3 +55,94 @@ class SessionState:
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
+
+
+# Override kinds the web /intent endpoint can post and the loop can apply.
+INTENT_KINDS = ("section", "energy", "mute", "unmute")
+
+
+class SessionControl:
+    """The single shared bridge between the orchestrator loop and the web server.
+
+    Both halves hold a reference to ONE instance (function-shape, no agent SDK):
+
+      * ``.state`` — the live ``SessionState`` the loop mutates every cycle and
+        the web ``/state`` endpoint serves. One object, shared by reference.
+      * ``submit_intent(kind, value)`` — the web ``/intent`` endpoint queues a
+        human override here; the loop drains it with ``drain_overrides()`` at the
+        top of each cycle and applies it (force a section/energy) BEFORE asking
+        the AI, so the human's intent frames that cycle's decision.
+      * ``muted`` — mute/unmute the AI. While muted the loop still advances the
+        clock and applies human overrides but skips the Claude call + executor,
+        so the human can take the wheel without stopping the set.
+
+    A ``threading.Lock`` guards the queue + flag because the web server runs in a
+    different thread/event-loop from the loop; the state object itself is plain
+    (single-writer: only the loop mutates it; the reader serializes a snapshot).
+    """
+
+    def __init__(self, state: "SessionState | None" = None):
+        self.state = (
+            state
+            if state is not None
+            else SessionState(bpm=0.0, bar=0, bars_since_change=0)
+        )
+        self._lock = threading.Lock()
+        self._pending: list[tuple[str, str | None]] = []
+        self._muted = False
+
+    @property
+    def muted(self) -> bool:
+        with self._lock:
+            return self._muted
+
+    def submit_intent(
+        self, kind: str, value: str | None = None
+    ) -> tuple[str, str | None]:
+        """Queue a human override. Returns the normalized (kind, value) applied.
+
+        Raises ``ValueError`` on an unknown kind or an out-of-vocabulary value so
+        the web layer can return a clean 400 rather than poisoning the queue.
+        """
+        if kind not in INTENT_KINDS:
+            raise ValueError(f"Unknown intent '{kind}'. Known: {list(INTENT_KINDS)}")
+        if kind == "section":
+            if value not in SECTIONS:
+                raise ValueError(f"Unknown section '{value}'. Known: {list(SECTIONS)}")
+        elif kind == "energy":
+            if value not in ENERGIES:
+                raise ValueError(f"Unknown energy '{value}'. Known: {list(ENERGIES)}")
+        else:  # mute / unmute carry no value
+            value = None
+
+        with self._lock:
+            if kind == "mute":
+                self._muted = True
+            elif kind == "unmute":
+                self._muted = False
+            else:
+                self._pending.append((kind, value))
+        return (kind, value)
+
+    def drain_overrides(self) -> list[tuple[str, str | None]]:
+        """Pop and return all queued section/energy overrides (FIFO). Loop-side."""
+        with self._lock:
+            drained = self._pending
+            self._pending = []
+        return drained
+
+    def apply_overrides(self) -> list[tuple[str, str | None]]:
+        """Drain queued overrides and apply them to the live state. Loop-side.
+
+        Returns the list of overrides applied (for logging). Mute/unmute are not
+        queued here (they flip ``muted`` immediately); only section/energy flow
+        through, and applying one resets ``bars_since_change`` like an AI change.
+        """
+        applied = self.drain_overrides()
+        for kind, value in applied:
+            if kind == "section":
+                self.state.section = value
+            elif kind == "energy":
+                self.state.energy = value
+            self.state.bars_since_change = 0
+        return applied

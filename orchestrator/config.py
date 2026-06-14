@@ -318,6 +318,14 @@ DEFAULT_VOICE_ASSIGNMENTS = {
     "pad": "prophet6",
 }
 
+# --- Arrangement section / energy vocabulary -------------------------------
+# The musical sections an arrangement moves through, and the three energy
+# levels. These are the single source of truth for the `set_section` tool's
+# enums (tools.py) AND the web dashboard's override buttons (web.py, B62): the
+# AI advertises exactly what a human can force, so both speak the same words.
+SECTIONS = ("intro", "verse", "build", "drop", "breakdown", "outro")
+ENERGIES = ("low", "medium", "high")
+
 
 @dataclass
 class Config:

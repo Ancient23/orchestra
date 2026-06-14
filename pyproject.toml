@@ -12,8 +12,15 @@ dependencies = [
 # Optional Ableton Link clock (B22). NOT a default/runtime dependency: the
 # default `--clock manual` and the whole test suite never import aalink. Only
 # `--clock link` needs it; install with `uv pip install 'orchestra[link]'`.
+#
+# Optional web dashboard (B62). Same pattern: NOT a runtime dependency. The
+# core CLI/loop and the test-suite IMPORT never need fastapi/uvicorn — the web
+# module is import-guarded. Only `--web` needs it; install with
+# `uv pip install 'orchestra[web]'`. (The dev group below adds the bits the
+# TestClient needs so the web tests still run in CI.)
 [project.optional-dependencies]
 link = ["aalink>=0.2.2"]
+web = ["fastapi>=0.115.0", "uvicorn>=0.30.0", "python-multipart>=0.0.9"]
 
 [project.scripts]
 orchestrator = "orchestrator.main:app"
@@ -30,4 +37,11 @@ dev = [
     "pre-commit>=4.6.0",
     "pytest>=8.3.4",
     "ruff>=0.15.12",
+    # B62: the web dashboard's `web` extra stays OPTIONAL for runtime, but the
+    # TestClient tests need fastapi + httpx (Starlette's TestClient is httpx-based)
+    # to drive the ASGI app in-process — no server, no uvicorn. Kept here in the
+    # DEV group so the web tests run in CI without making fastapi a runtime dep.
+    "fastapi>=0.115.0",
+    "httpx>=0.27.0",
+    "python-multipart>=0.0.9",
 ]

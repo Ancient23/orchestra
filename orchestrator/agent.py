@@ -20,7 +20,7 @@ from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
 from .devices.prophet6 import Prophet6Controller
 from .devices.volca import VolcaController
-from .state import SessionState
+from .state import SessionControl, SessionState
 from .tools import SYSTEM_PROMPT, TOOLS, VOICE_CLEAR
 
 
@@ -309,14 +309,28 @@ async def loop_ai(
     pro2: "Pro2Controller | None" = None,
     prophet6: "Prophet6Controller | None" = None,
     volca: "VolcaController | None" = None,
+    control: "SessionControl | None" = None,
 ) -> None:
     """Claude-driven decisions every decision_interval_bars bars.
 
     If a `kboard` listener is connected, its rolling summary of what the human
     just played is copied into `state.user_input` right before each decision so
     the agent can respond to it, then cleared so the next window starts fresh.
+
+    If a `control` (SessionControl, B62) is passed, the loop SHARES its
+    `control.state` object with the web server (so `/state` serves live data) and,
+    at the top of each cycle, applies any human overrides queued via `/intent`
+    (force section/energy) BEFORE the AI decides — and skips the AI call entirely
+    while `control.muted` is set, so a human can take the wheel without stopping
+    the set. Without `control`, behaviour is exactly as before (headless CLI).
     """
-    state = SessionState(bpm=clock.bpm, bar=0, bars_since_change=0)
+    # Share the web server's state object when wired; otherwise own a fresh one.
+    state = (
+        control.state
+        if control is not None
+        else SessionState(bpm=clock.bpm, bar=0, bars_since_change=0)
+    )
+    state.bpm = clock.bpm
     # Reflect the K-Board's actual initial mode/target in state so the AI's
     # first decision knows where the human is routed (performance mode).
     if kboard is not None:
@@ -330,6 +344,12 @@ async def loop_ai(
         state.bar = int(clock.bar)
         state.bars_since_change += decision_interval_bars
 
+        # Apply any human overrides queued from the web /intent endpoint BEFORE
+        # the AI sees the state, so a forced section/energy frames this cycle.
+        if control is not None:
+            for kind, value in control.apply_overrides():
+                print(f"  ⇄ override: {kind}={value}")
+
         if kboard is not None:
             state.user_input = kboard.summary()
             if state.user_input:
@@ -338,6 +358,14 @@ async def loop_ai(
         print(
             f"\n--- bar {state.bar} | section={state.section} energy={state.energy} ---"
         )
+
+        # Muted (B62): the human has the wheel — keep the clock/state moving and
+        # human overrides flowing, but don't ask the AI or run its actions.
+        if control is not None and control.muted:
+            print("  🔇 AI muted — skipping decision this cycle.")
+            if kboard is not None:
+                kboard.clear()
+            continue
 
         try:
             actions = await agent.decide(state)

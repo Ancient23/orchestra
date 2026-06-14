@@ -6,10 +6,12 @@ vocabulary always matches what the controllers actually accept.
 """
 
 from .config import (
+    ENERGIES,
     PERFORMANCE_TARGETS,
     PRO2_CC,
     PRO3_CC,
     PROPHET6_CC,
+    SECTIONS,
     VOICE_DEVICES,
     VOICE_ROLES,
     VOLCA_FM_NRPN,
@@ -354,11 +356,11 @@ TOOLS = [
             "properties": {
                 "section": {
                     "type": "string",
-                    "enum": ["intro", "verse", "build", "drop", "breakdown", "outro"],
+                    "enum": list(SECTIONS),
                 },
                 "energy": {
                     "type": "string",
-                    "enum": ["low", "medium", "high"],
+                    "enum": list(ENERGIES),
                 },
             },
             "required": ["section", "energy"],

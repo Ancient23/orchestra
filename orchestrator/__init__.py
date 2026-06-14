@@ -25,6 +25,7 @@ from .config import (
     DEFAULT_BPM,
     DEFAULT_CLOCK,
     DEFAULT_VOICE_ASSIGNMENTS,
+    ENERGIES,
     FORCE_CLIP_BASE_NOTE,
     FORCE_CONTROL_CH,
     FORCE_PORT_HINT,
@@ -49,6 +50,7 @@ from .config import (
     PROPHET6_CC,
     PROPHET6_CHANNEL,
     PROPHET6_PORT_HINT,
+    SECTIONS,
     VOICE_DEVICES,
     VOICE_ROLES,
     VOLCA_BEATS_NOTE_HIGH,
@@ -79,7 +81,7 @@ from .midi import (
     MidoInputBackend,
     find_port,
 )
-from .state import SessionState
+from .state import INTENT_KINDS, SessionControl, SessionState
 from .tools import SYSTEM_PROMPT, TOOLS
 
 __all__ = [
@@ -125,6 +127,8 @@ __all__ = [
     "VOICE_ROLES",
     "VOICE_DEVICES",
     "DEFAULT_VOICE_ASSIGNMENTS",
+    "SECTIONS",
+    "ENERGIES",
     "Config",
     # midi
     "find_port",
@@ -139,6 +143,8 @@ __all__ = [
     "LinkClock",
     "make_clock",
     "SessionState",
+    "SessionControl",
+    "INTENT_KINDS",
     # devices
     "ForceController",
     "MpcController",

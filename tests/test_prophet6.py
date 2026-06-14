@@ -74,6 +74,18 @@ def test_play_chord_single_note_in_list():
     assert backend.sent[0].channel == PROPHET6_CHANNEL
 
 
+def test_play_chord_de_duplicates_repeated_pitches():
+    """F7: a repeated pitch must not send a doubled note_on (which would waste a
+    poly voice on a note already sounding). Duplicates collapse to one voice,
+    order preserved."""
+    p6, backend = make_prophet6()
+    p6.play_chord([60, 60, 67, 64, 67], velocity=90)
+    notes = [m.note for m in backend.sent]
+    # First occurrences only, in order — no repeats.
+    assert notes == [60, 67, 64]
+    assert all(m.type == "note_on" and m.velocity == 90 for m in backend.sent)
+
+
 def test_play_chord_respects_configured_channel():
     backend = FakeMidiBackend()
     p6 = Prophet6Controller(backend, channel=5)

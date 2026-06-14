@@ -108,8 +108,15 @@ class SessionControl:
         so the human can take the wheel without stopping the set.
 
     A ``threading.Lock`` guards the queue + flag because the web server runs in a
-    different thread/event-loop from the loop; the state object itself is plain
-    (single-writer: only the loop mutates it; the reader serializes a snapshot).
+    different thread/event-loop from the loop. The ``state`` object's scalar
+    fields are written only by the loop, but its CONTAINER fields
+    (``squid_patterns``, ``active_clips``, ``last_actions``, …) are mutated in
+    place each cycle while the web thread serializes a snapshot of them — so the
+    snapshot read is NOT race-free on its own. ``web._snapshot`` therefore builds
+    under this same lock and falls back to ``_last_snapshot`` if a container
+    resizes mid-iteration, so a concurrent write can never 500 the endpoint (see
+    web._snapshot / issue 6). The loop's per-cycle writes are intentionally left
+    lock-free (the music path stays cheap); the snapshot side absorbs the race.
     """
 
     def __init__(self, state: "SessionState | None" = None):
@@ -121,6 +128,10 @@ class SessionControl:
         self._lock = threading.Lock()
         self._pending: list[tuple[str, str | None]] = []
         self._muted = False
+        # Last successfully-serialized snapshot (web._snapshot), used as the
+        # fallback if asdict() trips the container-resize race. None until the
+        # first clean read.
+        self._last_snapshot: dict | None = None
 
     @property
     def muted(self) -> bool:

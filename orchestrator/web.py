@@ -106,11 +106,45 @@ def create_app(control: SessionControl) -> "FastAPI":
 
 
 def _snapshot(control: SessionControl) -> dict:
-    """A JSON-able dict of the live state plus the mute flag (single source)."""
+    """A JSON-able dict of the live state plus the mute flag (single source).
+
+    Cross-thread safety (issue 6): the web server runs in a daemon thread while
+    the orchestrator loop mutates ``control.state``'s container fields
+    (``squid_patterns``, ``active_clips``, ``last_actions``, …) in place. ``asdict``
+    recursively iterates those containers, so a concurrent in-place resize can
+    raise ``RuntimeError: dictionary/list changed size during iteration``, which
+    would 500 ``/state.json`` and drop the SSE stream for that client.
+
+    Two defences: (1) build the snapshot under ``control._lock`` so the read is
+    serialized against anything else holding that lock; (2) if ``asdict`` still
+    trips the resize race (the loop's container writes are NOT yet lock-guarded),
+    catch the ``RuntimeError`` and return the last-good snapshot rather than
+    erroring the endpoint — the music engine is unaffected and EventSource just
+    serves a one-tick-stale frame. The collision window is microscopic (tiny
+    containers, ~15s writes vs 1s reads) and self-healing.
+    """
     from dataclasses import asdict
 
-    snap = asdict(control.state)
-    snap["muted"] = control.muted
+    with control._lock:
+        muted = control._muted
+        try:
+            snap = asdict(control.state)
+        except RuntimeError:
+            # A container resized mid-iteration; fall back to the last good
+            # snapshot (stored on the control) so the read never 500s.
+            cached = getattr(control, "_last_snapshot", None)
+            if cached is not None:
+                snap = dict(cached)
+                snap["muted"] = muted
+                return snap
+            # No good snapshot yet (first read raced) — retry once; the window is
+            # tiny so a second pass almost always succeeds.
+            snap = asdict(control.state)
+        snap["muted"] = muted
+        # Remember a clean copy (without the volatile mute flag) for fallback.
+        clean = dict(snap)
+        clean.pop("muted", None)
+        control._last_snapshot = clean
     return snap
 
 

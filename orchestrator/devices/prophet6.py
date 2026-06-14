@@ -68,7 +68,12 @@ class Prophet6Controller:
         for note in notes:
             if not 0 <= note <= 127:
                 raise ValueError(f"Prophet-6 note {note} out of range 0-127")
-        for note in notes:
+        # De-duplicate while preserving order (F7): a repeated pitch (e.g.
+        # [60, 60, 67]) would otherwise send doubled note_ons and waste a poly
+        # voice on a note already sounding. dict.fromkeys keeps the first
+        # occurrence's order.
+        unique_notes = list(dict.fromkeys(notes))
+        for note in unique_notes:
             self.backend.send(
                 mido.Message(
                     "note_on",
@@ -77,7 +82,7 @@ class Prophet6Controller:
                     velocity=velocity,
                 )
             )
-        print(f"  → Prophet-6 chord {notes} vel {velocity}")
+        print(f"  → Prophet-6 chord {unique_notes} vel {velocity}")
 
     def note_off(self, note: int) -> None:
         if not 0 <= note <= 127:

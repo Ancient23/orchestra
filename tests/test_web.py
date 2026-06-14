@@ -143,6 +143,30 @@ def test_sse_event_carries_live_snapshot(control):
     assert payload2["section"] == "outro"
 
 
+def test_snapshot_survives_container_resize_race(control, monkeypatch):
+    """Issue 6: if asdict trips the 'changed size during iteration' RuntimeError
+    (a loop-side container resizing mid-snapshot), _snapshot returns the last-good
+    snapshot rather than 500-ing the endpoint."""
+    import dataclasses
+
+    from orchestrator.web import _snapshot
+
+    # First read succeeds and caches a good snapshot.
+    good = _snapshot(control)
+    assert good["section"] == "verse"
+    assert control._last_snapshot is not None
+
+    # Now make EVERY asdict raise the resize RuntimeError. _snapshot must fall
+    # back to the cached snapshot instead of propagating.
+    def _boom(*args, **kwargs):
+        raise RuntimeError("dictionary changed size during iteration")
+
+    monkeypatch.setattr(dataclasses, "asdict", _boom)
+    snap = _snapshot(control)  # must NOT raise
+    assert snap["section"] == "verse"  # served the last-good snapshot
+    assert snap["muted"] is False  # mute flag is still fresh (read separately)
+
+
 def test_state_endpoint_streams_event_then_stops_on_disconnect(control):
     """`/state` returns an event-stream and ENDS cleanly when the client drops.
 

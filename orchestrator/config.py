@@ -490,6 +490,47 @@ class Config:
                 f"Known: {list(PERFORMANCE_TARGETS)}"
             )
 
+        # Range-validate the numeric tunables and MIDI channels. These are parsed
+        # straight from the environment in from_env(), so a typo (e.g.
+        # ORCH_DECISION_INTERVAL_BARS=0, ORCH_BPM=0, ORCH_PRO3_CHANNEL=20) would
+        # otherwise sail through and crash the loop on cycle one or mid-set
+        # (a ZeroDivisionError in clock.sync, a busy-spin on negative BPM, or a
+        # mido channel-range error). Fail FAST and CLEARLY at startup instead —
+        # for both direct construction and from_env.
+        if self.decision_interval_bars < 1:
+            raise ValueError(
+                f"decision_interval_bars must be >= 1, got {self.decision_interval_bars}"
+            )
+        if self.bpm <= 0:
+            raise ValueError(f"bpm must be > 0, got {self.bpm}")
+        if self.decision_timeout_s <= 0:
+            raise ValueError(
+                f"decision_timeout_s must be > 0, got {self.decision_timeout_s}"
+            )
+        # Every device's MIDI channel is 0-indexed and must land in 0..15 (the 16
+        # MIDI channels); mido raises otherwise once a message is actually sent.
+        for name, channel in (
+            ("pro3_channel", self.pro3_channel),
+            ("pro2_channel", self.pro2_channel),
+            ("prophet6_channel", self.prophet6_channel),
+            ("squid_base_channel", self.squid_base_channel),
+            ("djm_channel", self.djm_channel),
+            ("djs_channel", self.djs_channel),
+        ):
+            if not 0 <= channel <= 15:
+                raise ValueError(f"{name} must be in 0..15, got {channel}")
+        # The Squid addresses track T on channel base + T, so the HIGHEST track
+        # must still land on a valid MIDI channel: base + (track_count - 1) <= 15
+        # (equivalently base + track_count <= 16). A high base channel would push
+        # the top tracks off the end and surface as a confusing mido error.
+        top_squid_channel = self.squid_base_channel + (SQUID_TRACK_COUNT - 1)
+        if top_squid_channel > 15:
+            raise ValueError(
+                f"squid_base_channel {self.squid_base_channel} too high: track "
+                f"{SQUID_TRACK_COUNT - 1} would address channel {top_squid_channel} "
+                f"(> 15). Require squid_base_channel + (SQUID_TRACK_COUNT - 1) <= 15."
+            )
+
     @classmethod
     def from_env(cls, env: dict | None = None) -> "Config":
         env = os.environ if env is None else env

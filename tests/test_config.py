@@ -8,6 +8,8 @@ replaced with a recording stub.
 
 import asyncio
 
+import pytest
+
 from orchestrator import (
     DEFAULT_BPM,
     DECISION_INTERVAL_BARS,
@@ -59,6 +61,62 @@ def test_config_from_env_partial_override():
     config = Config.from_env(env={"ORCH_BPM": "90"})
     assert config.bpm == 90.0
     assert config.model == MODEL  # unspecified keys keep defaults
+
+
+# --- Issue 4: range validation of numeric tunables + MIDI channels ----------
+# Bad env values (a config typo) must fail FAST and CLEARLY at startup rather
+# than crashing the loop on cycle one (ZeroDivisionError in clock.sync) or
+# mid-set (a mido channel-range error). Both direct construction and from_env
+# run __post_init__, so both fail fast.
+
+
+def test_config_rejects_zero_decision_interval_bars():
+    with pytest.raises(ValueError, match="decision_interval_bars"):
+        Config(decision_interval_bars=0)
+    with pytest.raises(ValueError, match="decision_interval_bars"):
+        Config.from_env(env={"ORCH_DECISION_INTERVAL_BARS": "0"})
+
+
+def test_config_rejects_non_positive_bpm():
+    with pytest.raises(ValueError, match="bpm"):
+        Config(bpm=0)
+    with pytest.raises(ValueError, match="bpm"):
+        Config(bpm=-124.0)
+    with pytest.raises(ValueError, match="bpm"):
+        Config.from_env(env={"ORCH_BPM": "0"})
+
+
+def test_config_rejects_non_positive_decision_timeout():
+    with pytest.raises(ValueError, match="decision_timeout_s"):
+        Config(decision_timeout_s=0)
+    with pytest.raises(ValueError, match="decision_timeout_s"):
+        Config.from_env(env={"ORCH_DECISION_TIMEOUT_S": "-1"})
+
+
+@pytest.mark.parametrize(
+    "field,env",
+    [
+        ("pro3_channel", "ORCH_PRO3_CHANNEL"),
+        ("pro2_channel", "ORCH_PRO2_CHANNEL"),
+        ("prophet6_channel", "ORCH_PROPHET6_CHANNEL"),
+        ("djm_channel", "ORCH_DJM_CHANNEL"),
+        ("djs_channel", "ORCH_DJS_CHANNEL"),
+    ],
+)
+def test_config_rejects_out_of_range_midi_channel(field, env):
+    """Every MIDI channel must be 0..15 (mido raises otherwise once sending)."""
+    with pytest.raises(ValueError, match=field):
+        Config(**{field: 20})
+    with pytest.raises(ValueError, match=field):
+        Config(**{field: -1})
+    with pytest.raises(ValueError, match=field):
+        Config.from_env(env={env: "20"})
+
+
+def test_config_accepts_valid_boundary_channels():
+    """Channels at the 0 and 15 boundaries are accepted (in-range)."""
+    cfg = Config(pro3_channel=0, pro2_channel=15, prophet6_channel=7, djm_channel=15)
+    assert cfg.pro3_channel == 0 and cfg.pro2_channel == 15
 
 
 class _RecordingClient:

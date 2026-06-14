@@ -80,7 +80,19 @@ class SquidController:
             raise ValueError(
                 f"Squid track {track} out of range 0-{SQUID_TRACK_COUNT - 1}"
             )
-        return self.base_channel + track
+        channel = self.base_channel + track
+        # Validate the COMPUTED channel, not just the track: a high base_channel
+        # can push it past 15 (mido would otherwise raise a confusing "out of
+        # range 0-127"). The constraint is base_channel + track_count <= 16, so
+        # the top track (track_count - 1) still lands on a valid MIDI channel.
+        if not 0 <= channel <= 15:
+            raise ValueError(
+                f"Squid track {track} on base channel {self.base_channel} maps to "
+                f"MIDI channel {channel} (out of range 0-15). Require "
+                f"base_channel + track_count <= 16 (here track_count="
+                f"{SQUID_TRACK_COUNT})."
+            )
+        return channel
 
     def select_pattern(self, track: int, pattern: int) -> None:
         """Select pattern `pattern` on track `track` via Program Change.

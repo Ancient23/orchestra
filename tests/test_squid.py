@@ -263,8 +263,21 @@ def test_config_squid_port_hint_env_override():
 
 
 def test_config_squid_base_channel_env_override():
-    cfg = Config.from_env({"ORCH_SQUID_BASE_CHANNEL": "5"})
-    assert cfg.squid_base_channel == 5
+    # The override path threads ORCH_SQUID_BASE_CHANNEL through. With a 16-track
+    # Squid the only base that keeps every track on a valid MIDI channel is 0
+    # (base + (track_count - 1) <= 15), so 0 is what a real rig uses; assert the
+    # env value round-trips.
+    cfg = Config.from_env({"ORCH_SQUID_BASE_CHANNEL": "0"})
+    assert cfg.squid_base_channel == 0
+
+
+def test_config_rejects_squid_base_channel_that_overflows_tracks():
+    """A base channel that pushes the top track past channel 15 fails fast (F4):
+    base + (SQUID_TRACK_COUNT - 1) must be <= 15."""
+    with pytest.raises(ValueError, match="squid_base_channel"):
+        Config.from_env({"ORCH_SQUID_BASE_CHANNEL": "5"})
+    with pytest.raises(ValueError, match="squid_base_channel"):
+        Config(squid_base_channel=1)  # 1 + 15 = 16 > 15
 
 
 def test_squid_track_and_pattern_counts():

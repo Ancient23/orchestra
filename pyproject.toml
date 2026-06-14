@@ -18,6 +18,16 @@ dependencies = [
 # module is import-guarded. Only `--web` needs it; install with
 # `uv pip install 'orchestra[web]'`. (The dev group below adds the bits the
 # TestClient needs so the web tests still run in CI.)
+#
+# Optional Pro DJ Link listener (B50). Same pattern again: NOT a runtime
+# dependency. The core CLI/loop and the WHOLE test suite never import `prodj`
+# — the listener (orchestrator/devices/prodj.py) imports it lazily and the
+# tests drive a FAKE link source (no real Pioneer network). The reverse-
+# engineered Pioneer library `python-prodj-link` is NOT on PyPI and ships no
+# packaging metadata (no pyproject/setup.py), so it can't be a normal extra;
+# install it manually only when wiring the live DJ side, e.g.:
+#     uv pip install 'git+https://github.com/flesniak/python-prodj-link.git'
+# The lazy import guard in prodj.py raises a clear error if it's absent.
 [project.optional-dependencies]
 link = ["aalink>=0.2.2"]
 web = ["fastapi>=0.115.0", "uvicorn>=0.30.0", "python-multipart>=0.0.9"]

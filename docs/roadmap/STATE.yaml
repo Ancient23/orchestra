@@ -5,9 +5,9 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "4 — Stage 4 (Toraiz Squid) COMPLETE. B41 DONE: a SquidController over documented MIDI (transport + optional clock + mute/unmute + pattern-select), NO SysEx. B42 DONE: the Squid arrangement decision shape — three AI tools (select_squid_pattern, set_squid_track_mute, set_squid_transport) + system-prompt text framing the Squid as a DELEGATED SEQUENCER the AI ARRANGES (not one it writes notes into), routed through execute_action's squid passthrough to the B41 SquidController, asserted via FakeMidiBackend. Stage 4 is finished. NEXT is B50 (Stage 5 / DJ — Pro DJ Link listener + state fields)."
-  cursor: B50              # Stage 4 (B40→B41→B42) COMPLETE. Cursor now points at B50 — Stage 5 (DJ performance rig): a python-prodj-link listener thread (optional dep) updating new SessionState fields (cdj_a_track/b_track, cdj_a_bpm/b_bpm, crossfader_position), driven by a fake link source in tests. Then B51 (DJ tools). B50 depends_on [B42] which is now done, so it is actionable.
-  last_sentinel: CONTINUE  # this iteration IMPLEMENTED B42 — Squid arrangement tools (select_squid_pattern / set_squid_track_mute / set_squid_transport) in tools.py, a DELEGATED-SEQUENCER system-prompt paragraph, executor branches in agent.py routing to the B41 SquidController (with squid_patterns / squid_muted_tracks echoed in SessionState), and FakeMidiBackend routing tests in tests/test_squid.py. 384 tests pass, ruff clean. The NEXT attempt implements B50 (Pro DJ Link listener).
+  phase: "5 — Stage 5 (DJ performance rig) STARTED. B50 DONE: a Pro DJ Link LISTENER (orchestrator/devices/prodj.py — ProDjListener) over the optional, import-guarded `python-prodj-link` dep (imported as `prodj`, lazily — never imported by the core CLI/loop or the test suite). It runs the library's network listener thread and, via a client-change callback, copies what the two CDJs broadcast (loaded track id + live BPM) into new SessionState fields cdj_a_track / cdj_b_track / cdj_a_bpm / cdj_b_bpm (player-number→deck A/B mapping, configurable via cdj_a_player/cdj_b_player). It is a PURE LISTENER (never sends to the gear). crossfader_position was added to SessionState too but is NOT on Pro DJ Link (DJM-only) so the listener leaves it at its 0.5 default — B51's DJM tools own it. Tests (tests/test_prodj.py) drive a FAKE link source (no network/peers) + assert the import guard. NEXT and LAST is B51 (DJ tools)."
+  cursor: B51              # Stage 5 STARTED (B50 done). Cursor now points at B51 — DJ tools (set_djm_filter / fire_djs_sample / load_track_on_cdj + controllers/executor), fake-backend tested. B51 depends_on [B50] which is now done, so it is actionable. B51 is the LAST pending batch in the roadmap.
+  last_sentinel: CONTINUE  # this iteration IMPLEMENTED B50 — the Pro DJ Link listener (ProDjListener in orchestrator/devices/prodj.py) over an optional, lazily-imported `python-prodj-link` dep, updating new SessionState DJ fields (cdj_a_track/cdj_b_track/cdj_a_bpm/cdj_b_bpm + crossfader_position) from a fake link source. Added Config.cdj_a_player/cdj_b_player (+ ORCH_CDJ_A_PLAYER/ORCH_CDJ_B_PLAYER). 406 tests pass (was 384; +22 in tests/test_prodj.py), ruff clean. The NEXT attempt implements B51 (DJ tools) — the final batch.
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -100,7 +100,7 @@ batches:
     depends_on: [B41]
   - id: B50
     title: Pro DJ Link listener + state fields
-    status: pending
+    status: done          # ProDjListener (orchestrator/devices/prodj.py) over the optional, lazily-imported `python-prodj-link` dep: a network listener thread whose client-change callback maps CDJ player numbers → decks A/B and copies loaded track id + live BPM into new SessionState fields cdj_a_track/cdj_b_track/cdj_a_bpm/cdj_b_bpm. Pure listener (never sends). crossfader_position added to state but left at default (DJM-only, not on Pro DJ Link — B51 owns it). Fake-link-source tests + import guard in tests/test_prodj.py.
     depends_on: [B42]
   - id: B51
     title: DJ tools (DJM filter, DJS sample, CDJ load)
@@ -540,3 +540,28 @@ hardware_checklist:
      surface collapses to set_squid_transport only — pre-arrange by hand and let it start/stop
      sections. CI asserts only that each tool routes through execute_action to the controller and
      emits the right MIDI via FakeMidiBackend (no real port); the musical timing is unverified."
+  - "B50: install the optional Pro DJ Link library on the rig and run its monitor before wiring the
+     orchestrator. `python-prodj-link` is NOT on PyPI and ships no packaging metadata, so it is NOT
+     a pip extra — install it manually only for the live DJ side:
+     `uv pip install 'git+https://github.com/flesniak/python-prodj-link.git'`. Then run its
+     `monitor.py` (wiring guide §Stage 5 step 3) and confirm BOTH CDJ-3000X decks appear and are
+     broadcasting BPM + loaded track names on the Pro DJ Link network (the moment the orchestrator
+     gets ears on the DJ side). The ProDjListener (orchestrator/devices/prodj.py) imports the lib
+     LAZILY and raises a clear error if it's absent; CI never installs it — tests drive a FAKE link
+     source — so the live network join is unverified in CI."
+  - "B50: confirm the CDJ → deck A/B player-number mapping against the real rig. ProDjListener maps
+     Pro DJ Link player numbers to decks via Config.cdj_a_player / cdj_b_player (defaults 1 / 2;
+     override with ORCH_CDJ_A_PLAYER / ORCH_CDJ_B_PLAYER). Wiring guide §Stage 5 step 1 says each
+     Pioneer device shows a unique Player number — confirm which physical CDJ enumerates as which
+     player number and point cdj_a_player/cdj_b_player at the two CDJs (the DJM / DJS-1000 / Squid
+     also sit on the network and are deliberately IGNORED by this listener; their control is B51).
+     Also confirm the listener reads `track_id` and `bpm` off python-prodj-link's per-player Client
+     as ProDjListener assumes (it coerces bpm '-'/0/missing → None and track_id 0 → None) — sanity-
+     check those attribute names against the installed library the first time you run it, since the
+     protocol is reverse-engineered and the surface was matched from the upstream source, not CI."
+  - "B50: tempo coherence across all THREE networks (wiring guide §Stage 5 step 7 / 'verify'). With
+     the listener running, load a track on CDJ A and confirm the cdj_a_bpm it writes into state
+     agrees within ±0.1 BPM with the Ableton Link tempo (B22) AND the analog Volca sync chain (B30)
+     — i.e. the Pro DJ Link, Ableton Link, and SQ-1 networks all report the same BPM. CI cannot test
+     this (no real peers on any network); compare them with the orchestrator's debug prints in the
+     studio every few bars."

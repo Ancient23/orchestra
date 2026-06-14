@@ -43,6 +43,28 @@ class SessionState:
     # by str(track) because JSON object keys are strings (to_json round-trips).
     squid_patterns: dict = field(default_factory=dict)
     squid_muted_tracks: list = field(default_factory=list)
+    # Pro DJ Link / DJ-side state (Stage 5, B50). A background ProDjListener
+    # thread (optional `python-prodj-link` dep) watches the Pioneer network and
+    # copies what the two CDJs are broadcasting into these fields so the AI sees
+    # the DJ side each cycle alongside the rest of the rig:
+    #   * `cdj_a_track` / `cdj_b_track` — the track id currently loaded on CDJ A
+    #     and CDJ B (None when the deck has no track loaded / isn't on the net).
+    #   * `cdj_a_bpm`   / `cdj_b_bpm`   — each CDJ's live (pitch-adjusted) BPM, or
+    #     None when unknown — so the AI can match/contrast the rig's tempo to the
+    #     decks the human is mixing.
+    # CDJ "A" and "B" are the two decks the listener maps the Pioneer player
+    # numbers onto (see ProDjListener). These stay None unless the listener is
+    # running, so the headless/synth-only rig is unaffected.
+    cdj_a_track: int | None = None
+    cdj_b_track: int | None = None
+    cdj_a_bpm: float | None = None
+    cdj_b_bpm: float | None = None
+    # Crossfader position, 0.0 (full A) .. 1.0 (full B). Pro DJ Link status
+    # packets do NOT carry the DJM crossfader, so the listener leaves this at its
+    # neutral default; it is the DJM mixer's field, populated by the DJM-side
+    # tools/feedback in B51. Declared here now so the AI's DJ-side view is in one
+    # place from Stage 5's first batch.
+    crossfader_position: float = 0.5
     last_actions: list = field(default_factory=list)
     # Rolling summary of what the human just played on the K-Board (listening
     # mode). Empty when nothing was played since the last decision. The Listener

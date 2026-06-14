@@ -19,6 +19,8 @@ Run modes:
 from .agent import MusicAgent, execute_action, loop_ai, loop_random
 from .clock import BarClock, LinkClock, make_clock
 from .config import (
+    CDJ_A_PLAYER,
+    CDJ_B_PLAYER,
     CLOCK_KINDS,
     DECISION_INTERVAL_BARS,
     DECISION_TIMEOUT_S,
@@ -74,6 +76,7 @@ from .devices.kboard import KBoardListener, describe_chord, note_name
 from .devices.mpc import MpcController
 from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
+from .devices.prodj import ProDjListener
 from .devices.prophet6 import Prophet6Controller
 from .devices.squid import SquidController
 from .devices.volca import VolcaController
@@ -129,6 +132,8 @@ __all__ = [
     "SQUID_PATTERN_COUNT",
     "SQUID_BASE_CHANNEL",
     "SQUID_MUTE_CC",
+    "CDJ_A_PLAYER",
+    "CDJ_B_PLAYER",
     "KBOARD_PORT_HINT",
     "KBOARD_INPUT_WINDOW",
     "KBOARD_MODE",
@@ -162,6 +167,7 @@ __all__ = [
     "Pro2Controller",
     "Pro3Controller",
     "Prophet6Controller",
+    "ProDjListener",
     "SquidController",
     "VolcaController",
     "KBoardListener",

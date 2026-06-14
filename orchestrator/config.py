@@ -329,6 +329,31 @@ SQUID_BASE_CHANNEL = 0
 SQUID_MUTE_CC = 9
 
 
+# --- Pioneer Pro DJ Link (Stage 5 — B50) -----------------------------------
+# Stage 5 gives the orchestrator "ears" on the DJ side: a background listener
+# thread joins the Pioneer Pro DJ Link Gigabit network (wiring guide §Stage 5)
+# and reports what the two CDJ-3000X decks are broadcasting — loaded track id
+# and live BPM — into SessionState so the AI can match/contrast the rig to the
+# decks the human is mixing. It is a pure LISTENER: it never sends to the
+# Pioneer gear (track loading / DJM control land in B51).
+#
+# The protocol is reverse-engineered and the library is the optional
+# `python-prodj-link` dependency (`prodj` import), imported LAZILY so the core
+# CLI/loop + the whole test suite never need it installed (mirrors the optional
+# `aalink` clock and the `web` extra). It is not on PyPI, so it is installed
+# manually for the live DJ side only. Tests drive a FAKE link source — no real
+# network, no Pioneer peers (per the hard rules).
+#
+# Pro DJ Link addresses each device by a 1-based PLAYER NUMBER. The two CDJs are
+# mapped to the orchestrator's "A" and "B" decks by these player numbers; the
+# wiring guide §Stage 5 step 1 says each Pioneer device shows a unique Player
+# number, with CDJ A / CDJ B on the two CDJ link ports. Defaults 1 and 2;
+# override per rig with ORCH_CDJ_A_PLAYER / ORCH_CDJ_B_PLAYER if the decks
+# enumerate differently.
+CDJ_A_PLAYER = 1  # Pro DJ Link player number mapped to deck "A"
+CDJ_B_PLAYER = 2  # Pro DJ Link player number mapped to deck "B"
+
+
 # --- Voice assignment (Stage 2 — B26) -------------------------------------
 # A purely-conceptual mapping the AI maintains in its head (and in state) of
 # which compositional ROLE each device is currently playing. It sends NO MIDI:
@@ -389,6 +414,8 @@ class Config:
     volca_port_hint: str = VOLCA_PORT_HINT
     squid_port_hint: str = SQUID_PORT_HINT
     squid_base_channel: int = SQUID_BASE_CHANNEL
+    cdj_a_player: int = CDJ_A_PLAYER
+    cdj_b_player: int = CDJ_B_PLAYER
     kboard_port_hint: str = KBOARD_PORT_HINT
     kboard_mode: str = KBOARD_MODE
     performance_target: str = PERFORMANCE_TARGET
@@ -439,6 +466,8 @@ class Config:
             squid_base_channel=int(
                 env.get("ORCH_SQUID_BASE_CHANNEL", defaults.squid_base_channel)
             ),
+            cdj_a_player=int(env.get("ORCH_CDJ_A_PLAYER", defaults.cdj_a_player)),
+            cdj_b_player=int(env.get("ORCH_CDJ_B_PLAYER", defaults.cdj_b_player)),
             kboard_port_hint=env.get(
                 "ORCH_KBOARD_PORT_HINT", defaults.kboard_port_hint
             ),

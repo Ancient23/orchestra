@@ -101,8 +101,10 @@ orchestrator/
     ├── pro3.py        # Sequential Pro 3 (CC + note forward)
     ├── pro2.py        # Sequential Pro 2 (second mono/paraphonic voice — notes + CC, B24)
     ├── prophet6.py    # Sequential Prophet-6 (polyphonic chord/pad voice — chords + CC, B25)
+    ├── volca.py       # Korg Volca rack (texture palette — notes + CC/NRPN, B30/B31)
+    ├── squid.py       # Pioneer Toraiz Squid (delegated sequencer — transport/arrange, B41)
+    ├── prodj.py       # Pioneer Pro DJ Link listener (CDJ A/B track+BPM → state, B50)
     └── kboard.py      # K-Board Pro 4 listener/performance handler
-                       # (volca.py / prodj.py / ... arrive later in Stage 2/3)
 ```
 
 ---

@@ -19,6 +19,7 @@ from .devices.mpc import MpcController
 from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
 from .devices.prophet6 import Prophet6Controller
+from .devices.squid import SquidController
 from .devices.volca import VolcaController
 from .state import SessionControl, SessionState
 from .tools import SYSTEM_PROMPT, TOOLS, VOICE_CLEAR
@@ -149,6 +150,7 @@ def execute_action(
     pro2: "Pro2Controller | None" = None,
     prophet6: "Prophet6Controller | None" = None,
     volca: "VolcaController | None" = None,
+    squid: "SquidController | None" = None,
 ) -> None:
     tool = action["tool"]
     inp = action["input"]
@@ -309,6 +311,7 @@ async def loop_ai(
     pro2: "Pro2Controller | None" = None,
     prophet6: "Prophet6Controller | None" = None,
     volca: "VolcaController | None" = None,
+    squid: "SquidController | None" = None,
     control: "SessionControl | None" = None,
 ) -> None:
     """Claude-driven decisions every decision_interval_bars bars.
@@ -379,7 +382,7 @@ async def loop_ai(
 
         for action in actions:
             execute_action(
-                action, force, state, pro3, kboard, mpc, pro2, prophet6, volca
+                action, force, state, pro3, kboard, mpc, pro2, prophet6, volca, squid
             )
 
         if actions:

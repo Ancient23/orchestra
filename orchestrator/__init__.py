@@ -51,6 +51,11 @@ from .config import (
     PROPHET6_CHANNEL,
     PROPHET6_PORT_HINT,
     SECTIONS,
+    SQUID_BASE_CHANNEL,
+    SQUID_MUTE_CC,
+    SQUID_PATTERN_COUNT,
+    SQUID_PORT_HINT,
+    SQUID_TRACK_COUNT,
     VOICE_DEVICES,
     VOICE_ROLES,
     VOLCA_BEATS_NOTE_HIGH,
@@ -70,6 +75,7 @@ from .devices.mpc import MpcController
 from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
 from .devices.prophet6 import Prophet6Controller
+from .devices.squid import SquidController
 from .devices.volca import VolcaController
 from .main import app, cmd_ai, cmd_list_ports, cmd_random
 from .midi import (
@@ -118,6 +124,11 @@ __all__ = [
     "VOLCA_BEATS_NOTE_LOW",
     "VOLCA_BEATS_NOTE_HIGH",
     "VOLCA_SAMPLE_VELOCITY_INSENSITIVE",
+    "SQUID_PORT_HINT",
+    "SQUID_TRACK_COUNT",
+    "SQUID_PATTERN_COUNT",
+    "SQUID_BASE_CHANNEL",
+    "SQUID_MUTE_CC",
     "KBOARD_PORT_HINT",
     "KBOARD_INPUT_WINDOW",
     "KBOARD_MODE",
@@ -151,6 +162,7 @@ __all__ = [
     "Pro2Controller",
     "Pro3Controller",
     "Prophet6Controller",
+    "SquidController",
     "VolcaController",
     "KBoardListener",
     "note_name",

@@ -35,6 +35,7 @@ from .devices.mpc import MpcController
 from .devices.pro2 import Pro2Controller
 from .devices.pro3 import Pro3Controller
 from .devices.prophet6 import Prophet6Controller
+from .devices.squid import SquidController
 from .devices.volca import VolcaController
 from .midi import MidoBackend, MidoInputBackend
 from .state import SessionState
@@ -159,6 +160,18 @@ def cmd_ai(
     except RuntimeError as e:
         print(f"Note: Volca rack not connected, texture palette disabled. ({e})")
 
+    # The Toraiz Squid is optional too (Stage 4 delegated sequencer): if its USB
+    # MIDI port isn't present, run without it. The AI arranges the Squid over
+    # documented MIDI (transport + track mute/unmute + pattern-select) — no SysEx.
+    squid = None
+    try:
+        squid = SquidController(
+            MidoBackend.from_hint(config.squid_port_hint),
+            base_channel=config.squid_base_channel,
+        )
+    except RuntimeError as e:
+        print(f"Note: Squid not connected, Squid arrangement disabled. ({e})")
+
     # The K-Board is optional too: without it the loop just runs with an empty
     # user_input (the AI leads). When present, run it in the configured mode
     # (default "listening"; "performance" forwards notes to a target synth).
@@ -222,6 +235,7 @@ def cmd_ai(
                 pro2,
                 prophet6,
                 volca,
+                squid,
                 control,
             )
         )
@@ -241,3 +255,5 @@ def cmd_ai(
             prophet6.close()
         if volca is not None:
             volca.close()
+        if squid is not None:
+            squid.close()

@@ -291,6 +291,44 @@ VOLCA_BEATS_NOTES = {
 VOLCA_SAMPLE_VELOCITY_INSENSITIVE = ("speed", "pitch")
 
 
+# --- Pioneer Toraiz Squid (Stage 4 — delegated sequencer) ------------------
+# The Squid joins at Stage 4 as a DELEGATED SEQUENCER: it plays its OWN pre-loaded
+# patterns with hardware-tight timing and the AI ARRANGES them over MIDI rather
+# than writing notes into it (wiring guide §Stage 4). The B40 research gate
+# established there is NO public Squid SysEx pattern-dump format (zero matches in
+# the 177-page Operating Instructions + v1.10 firmware addendum), so Stage 4 was
+# reshaped to the documented MIDI control surface only — NO SysEx serializer.
+#
+# Two capability groups, both over documented MIDI:
+#   (1) TRANSPORT — System Real-Time Start / Stop / Continue (channel-less), plus
+#       optional outgoing MIDI clock to sync the Squid to the orchestrator's tempo.
+#   (2) ARRANGEMENT MACROS — per-track mute/unmute and pattern-select. The Squid
+#       documents these as front-panel operations; whether they accept INCOMING
+#       MIDI must be verified on the real unit (see hardware_checklist). We pick
+#       the most plausible documented learnable mapping, mirroring how the Force /
+#       MPC are MIDI-Learned to messages:
+#         * pattern-select → MIDI Program Change (program = pattern index) on the
+#           track's channel — Program Change is the standard "select preset/pattern"
+#           message and the SQUID has 16 patterns per track.
+#         * mute/unmute   → MIDI Control Change on a dedicated CC per the track's
+#           channel (value 127 = mute, 0 = unmute) — a CC is the standard learnable
+#           on/off control, mirroring the Pro 2/Pro 3 CC convention.
+# The Squid is a 16-track sequencer with 16 patterns per track. The base channel,
+# the per-track channel layout, and the mute CC are documented defaults that MUST
+# be confirmed against the real unit's MIDI behaviour (see hardware_checklist).
+SQUID_PORT_HINT = "Squid"  # substring match on the Squid's USB MIDI port name
+SQUID_TRACK_COUNT = 16  # the Squid sequences 16 tracks
+SQUID_PATTERN_COUNT = 16  # 16 patterns per track
+# Track 0 sits on this 0-indexed MIDI channel; track T addresses channel
+# SQUID_BASE_CHANNEL + T (so the AI mutes/selects per track independently). The
+# default base 0 maps tracks 0–15 onto MIDI channels 1–16. Confirm against the rig.
+SQUID_BASE_CHANNEL = 0
+# CC number a track's mute/unmute is MIDI-Learned to (value 127 = mute, 0 = unmute).
+# CC 9 is undefined/general-purpose in the MIDI spec — a safe learn target that
+# doesn't collide with the synths' sound-controller CCs. Documented default.
+SQUID_MUTE_CC = 9
+
+
 # --- Voice assignment (Stage 2 — B26) -------------------------------------
 # A purely-conceptual mapping the AI maintains in its head (and in state) of
 # which compositional ROLE each device is currently playing. It sends NO MIDI:
@@ -349,6 +387,8 @@ class Config:
     prophet6_port_hint: str = PROPHET6_PORT_HINT
     prophet6_channel: int = PROPHET6_CHANNEL
     volca_port_hint: str = VOLCA_PORT_HINT
+    squid_port_hint: str = SQUID_PORT_HINT
+    squid_base_channel: int = SQUID_BASE_CHANNEL
     kboard_port_hint: str = KBOARD_PORT_HINT
     kboard_mode: str = KBOARD_MODE
     performance_target: str = PERFORMANCE_TARGET
@@ -395,6 +435,10 @@ class Config:
                 env.get("ORCH_PROPHET6_CHANNEL", defaults.prophet6_channel)
             ),
             volca_port_hint=env.get("ORCH_VOLCA_PORT_HINT", defaults.volca_port_hint),
+            squid_port_hint=env.get("ORCH_SQUID_PORT_HINT", defaults.squid_port_hint),
+            squid_base_channel=int(
+                env.get("ORCH_SQUID_BASE_CHANNEL", defaults.squid_base_channel)
+            ),
             kboard_port_hint=env.get(
                 "ORCH_KBOARD_PORT_HINT", defaults.kboard_port_hint
             ),

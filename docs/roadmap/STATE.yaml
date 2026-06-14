@@ -5,9 +5,9 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "4 — Stage 4 (Toraiz Squid) UNBLOCKED. The B40 input gate is RESOLVED by research + human decision: there is NO public Squid SysEx pattern-dump format (verified against the 177-page Operating Instructions + the v1.10 firmware addendum). Stage 4 is reshaped from a SysEx serializer to the documented MIDI control surface — B41 (SquidController: transport + mute/unmute + pattern-select) and B42 (AI arranges pre-loaded patterns, not notes). The Squid/DJ chain B41→B42→B50→B51 is now actionable."
-  cursor: B41              # B40 gate RESOLVED via research → reshape (this iteration: spec + docs only, no feature code). Cursor now points at B41 — Squid controller over DOCUMENTED MIDI: a SquidController emitting transport (Start/Stop/Continue) + optional clock + track mute/unmute + pattern-select, asserted via FakeMidiBackend. NO SysEx serializer (the format does not exist). hardware_checklist B41: verify whether mute/unmute + pattern-change accept INCOMING MIDI on the real unit; if not, fall back to "pre-arrange patterns by hand, AI triggers sections via transport."
-  last_sentinel: CONTINUE  # this iteration resolved the B40 input gate via research (no public SysEx format → reshape) and re-authored B41/B42 + corrected the docs that asserted the SysEx premise; NO feature code changed. The NEXT attempt implements B41 (Squid controller over documented MIDI).
+  phase: "4 — Stage 4 (Toraiz Squid) IN PROGRESS. B41 DONE: a SquidController over documented MIDI (transport Start/Stop/Continue + optional clock + track mute/unmute + pattern-select), asserted via FakeMidiBackend, NO SysEx serializer, wired as an optional device in the CLI. NEXT is B42 (arrangement decision shape: tool(s) + system-prompt so the AI ARRANGES pre-loaded patterns — routes to the B41 controller). The Squid/DJ chain B42→B50→B51 remains actionable."
+  cursor: B42              # B41 DONE (SquidController over documented MIDI). Cursor now points at B42 — Squid arrangement decision shape: AI tool(s) (select-pattern / mute-track) + system-prompt text so the AI treats the SQUID as a delegated sequencer it ARRANGES (not one it writes notes into), routing arrangement actions to the B41 SquidController.execute_action already carries a squid=None passthrough param ready for the B42 tool branch. SMF-via-SQUID-Manager stays out of scope for the live loop.
+  last_sentinel: CONTINUE  # this iteration IMPLEMENTED B41 — orchestrator/devices/squid.py SquidController (transport + clock + mute/unmute + pattern-select over documented MIDI, NO SysEx), config (SQUID_* defaults + ORCH_SQUID_* env), wired optional into main.py + loop_ai + execute_action passthrough, 35 FakeMidiBackend byte-shape tests. The NEXT attempt implements B42 (Squid arrangement tools + prompt, routing to this controller).
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -92,7 +92,7 @@ batches:
     depends_on: [B31]
   - id: B41
     title: Squid controller over documented MIDI (transport + mute/unmute + pattern-select)
-    status: pending
+    status: done          # SquidController over documented MIDI shipped — transport + clock + mute/unmute + pattern-select, NO SysEx; asserted via FakeMidiBackend
     depends_on: [B40]
   - id: B42
     title: Squid arrangement decision shape (AI arranges pre-loaded patterns, not notes)
@@ -504,3 +504,23 @@ hardware_checklist:
      Volca series charts — CI tests only the emitted CC bytes/shape (no real port), so cross-check
      every CC number against each Volca's own MIDI implementation chart and fix VOLCA_PARAM_CC
      where the rig differs (the maps are intentionally a coherent SUBSET, not the full charts)."
+  - "B41: VERIFY THE SQUID'S INCOMING-MIDI BEHAVIOUR — the core open question for Stage 4.
+     The B40 research established the Squid has NO public SysEx pattern format and documents
+     mute/unmute + pattern-select as FRONT-PANEL operations; whether it accepts them over
+     INCOMING MIDI is unverified. SquidController (orchestrator/devices/squid.py) picks the
+     most plausible documented learnable mapping: pattern-select = Program Change (program =
+     pattern index) on the track's channel; mute/unmute = Control Change CC SQUID_MUTE_CC
+     (=9 default; value 127=mute / 0=unmute) on the track's channel; track T maps to MIDI
+     channel SQUID_BASE_CHANNEL + T (default base 0 -> tracks 0-15 on MIDI ch 1-16). On the
+     real unit: (1) confirm the Squid's USB MIDI port name contains 'Squid' (ORCH_SQUID_PORT_HINT
+     substring match); adjust if macOS exposes it as e.g. 'Pioneer Toraiz SQUID'. (2) MIDI-Learn
+     (or confirm the Squid's MIDI-control settings expose) per-track mute and pattern-select to
+     those exact messages/channels — adjust SQUID_MUTE_CC / SQUID_BASE_CHANNEL
+     (ORCH_SQUID_BASE_CHANNEL) if the unit wants different controls/channels, and confirm the
+     16-track / 16-pattern counts. (3) IF mute/unmute + pattern-change turn out NOT to accept
+     incoming MIDI on your unit, FALL BACK to: pre-arrange the patterns by hand and let the AI
+     trigger sections via TRANSPORT only (Start/Stop/Continue + clock) — the transport path is
+     fully documented and always works. CI asserts only the emitted-bytes contract via
+     FakeMidiBackend (transport = System Real-Time 0xFA/0xFC/0xFB, clock 0xF8; pattern-select =
+     program_change; mute/unmute = control_change CC9; controller NEVER emits SysEx) — no real
+     port, so the live incoming-MIDI acceptance + the learnable mapping are unverified in CI."

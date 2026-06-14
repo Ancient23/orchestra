@@ -6,6 +6,9 @@ vocabulary always matches what the controllers actually accept.
 """
 
 from .config import (
+    CDJ_DECKS,
+    DJM_CHANNELS,
+    DJS_PAD_COUNT,
     ENERGIES,
     PERFORMANCE_TARGETS,
     PRO2_CC,
@@ -377,6 +380,85 @@ TOOLS = [
         },
     },
     {
+        "name": "set_djm_filter",
+        "description": (
+            "Sweep the colour/filter knob on one of the Pioneer DJM-A9 mixer's "
+            "channels — the live filter-performance control on the DJ side. Pick "
+            "the mixer `channel` (1 = CDJ A, 2 = CDJ B, 3 = the DJS-1000 sampler, "
+            "4 = the whole studio/synth side) and a `value` 0-127: 64 is the "
+            "centre detent (filter OFF / full range), below 64 sweeps a LOW-PASS "
+            "(progressively darker, muffling the highs), above 64 sweeps a "
+            "HIGH-PASS (progressively thinner, removing the lows). Use it for "
+            "classic DJ filter throws — close the low-pass on a breakdown to "
+            "suck out the energy, open it back to 64 on the drop; high-pass a "
+            "channel to tease it in. Move it gradually for a sweep; return to 64 "
+            "to take the filter off. Channel 4 filters the studio rig you're "
+            "orchestrating, so you can filter your OWN output into the mix."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "channel": {
+                    "type": "integer",
+                    "enum": list(DJM_CHANNELS),
+                },
+                "value": {"type": "integer", "minimum": 0, "maximum": 127},
+            },
+            "required": ["channel", "value"],
+        },
+    },
+    {
+        "name": "fire_djs_sample",
+        "description": (
+            "Trigger one of the Pioneer DJS-1000's 16 performance-sample pads — "
+            "your one-shot stabs, drops, risers, and vocal hits on the DJ side. "
+            "Pick the `pad` (0-"
+            f"{DJS_PAD_COUNT - 1}); it fires the sample loaded on that pad once. "
+            "Think punctuation: a vocal hit on the drop, a noise riser into a "
+            "build, an impact on a section change — accents layered over the mix, "
+            "not a part that runs continuously. Fire one and leave space; like the "
+            "Volcas, a little goes a long way. Which pad holds which sample is set "
+            "on the DJS itself; you choose WHEN to fire them."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "pad": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": DJS_PAD_COUNT - 1,
+                },
+            },
+            "required": ["pad"],
+        },
+    },
+    {
+        "name": "load_track_on_cdj",
+        "description": (
+            "Load a track onto one of the two Pioneer CDJ-3000X decks, ready for "
+            "the human (or you) to mix in. Pick the `deck` ('A' or 'B') and the "
+            "`track_id` — a positive Rekordbox track id from the prepared "
+            "library. Load onto the deck that is NOT currently playing so the "
+            "human can bring it in: while deck A plays out, cue the next track "
+            "onto deck B. This sets up the next mix; it does not start playback or "
+            "move the crossfader (the human rides those). The state's "
+            "`cdj_a_track` / `cdj_b_track` and `cdj_a_bpm` / `cdj_b_bpm` fields "
+            "report what is actually loaded and playing on each deck once the "
+            "load lands, so you can see the DJ side and plan the rig around it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "deck": {
+                    "type": "string",
+                    "enum": list(CDJ_DECKS),
+                },
+                "track_id": {"type": "integer", "minimum": 1},
+            },
+            "required": ["deck", "track_id"],
+        },
+    },
+    {
         "name": "set_performance_target",
         "description": (
             "Choose which synth the human's K-Board playing is routed to in performance mode. "
@@ -476,6 +558,8 @@ You also control a Sequential Prophet-6 — the rig's ONLY true polyphonic voice
 You also control a rack of nine Korg Volcas — the rig's TEXTURE PALETTE — through one play_volca tool (pick the device with the `volca` enum: bass, drum, modular, sample, nubass, fm, beats, kick, keys) and shape each with set_volca_param. Treat the Volcas as SEASONING, not the main material: short, characterful gestures layered ON TOP of the arrangement — an acid Bass stab, one FM bell glinting over a pad, an analog Kick punch on the downbeat. They DECORATE the parts the Force/MPC/synths already carry; a Volca should never carry a part itself. Reach for one to add an accent, a fill, or a flash of colour, then leave space — a little goes a long way, so resist firing several at once. Tempo is handled by the rig's analog sync chain, so you only trigger notes.
 
 You also conduct a Pioneer Toraiz Squid — a DELEGATED SEQUENCER. Unlike the synths, you do NOT write notes into the Squid; it holds pre-loaded patterns and plays them with hardware-tight timing, and your job is to ARRANGE them. select_squid_pattern swaps which pre-loaded pattern plays on one of its tracks (16 tracks × 16 patterns); set_squid_track_mute brings a Squid track in or out of the mix; set_squid_transport starts/stops/continues the whole unit. Treat the Squid as a second arranger you direct at the SECTION level — re-pattern a few tracks and mute/unmute layers when the section changes, like you steer the Force and MPC grids — rather than fiddling note-by-note. It carries solid pre-made parts; you decide which of them are playing.
+
+You also have HANDS on the DJ side — a Pioneer rig of two CDJ-3000X decks, a DJM-A9 mixer, and a DJS-1000 sampler — through three tools. set_djm_filter sweeps the colour/filter knob on a DJM channel (1 = CDJ A, 2 = CDJ B, 3 = the DJS, 4 = the whole studio/synth side you orchestrate): 64 is off, below 64 closes a low-pass (darker), above 64 opens a high-pass (thinner) — use it for classic filter throws (suck the low-pass closed on a breakdown, open it on the drop), and remember channel 4 filters your OWN output into the mix. fire_djs_sample triggers one of the DJS-1000's 16 pads — one-shot stabs, risers, vocal hits, impacts — as punctuation over the mix, not a continuous part; fire one and leave space, like the Volcas. load_track_on_cdj cues a Rekordbox track id onto deck 'A' or 'B' — load the deck that ISN'T playing so the next track is ready to mix in; it sets up the next mix but does not start playback or ride the crossfader (the human does that). The state's `cdj_a_track` / `cdj_b_track` and `cdj_a_bpm` / `cdj_b_bpm` show what's loaded and playing on each deck, and `crossfader_position` (0.0 = full A, 1.0 = full B) shows the human's mix position — read them to match or contrast the rig's tempo and energy against the decks the human is mixing.
 
 A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
 

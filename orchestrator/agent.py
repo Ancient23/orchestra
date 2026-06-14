@@ -13,6 +13,7 @@ from .config import (
     VOICE_ROLES,
     Config,
 )
+from .devices.dj import CdjController, DjmController, DjsController
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener
 from .devices.mpc import MpcController
@@ -151,6 +152,9 @@ def execute_action(
     prophet6: "Prophet6Controller | None" = None,
     volca: "VolcaController | None" = None,
     squid: "SquidController | None" = None,
+    djm: "DjmController | None" = None,
+    djs: "DjsController | None" = None,
+    cdj: "CdjController | None" = None,
 ) -> None:
     tool = action["tool"]
     inp = action["input"]
@@ -311,6 +315,48 @@ def execute_action(
         else:
             print(f"  ⚠ set_squid_transport ignored — no Squid connected ({inp})")
 
+    elif tool == "set_djm_filter":
+        if djm is not None:
+            try:
+                djm.set_filter(inp["channel"], inp["value"])
+            except ValueError as e:
+                # An out-of-range channel/value must not kill the live set —
+                # warn and skip, mirroring the other validated tool paths.
+                print(f"  ⚠ set_djm_filter ignored — {e}")
+        else:
+            print(f"  ⚠ set_djm_filter ignored — no DJM connected ({inp})")
+
+    elif tool == "fire_djs_sample":
+        if djs is not None:
+            try:
+                djs.fire_sample(inp["pad"])
+            except ValueError as e:
+                print(f"  ⚠ fire_djs_sample ignored — {e}")
+        else:
+            print(f"  ⚠ fire_djs_sample ignored — no DJS-1000 connected ({inp})")
+
+    elif tool == "load_track_on_cdj":
+        deck = inp["deck"]
+        track_id = inp["track_id"]
+        sent = True
+        if cdj is not None:
+            try:
+                cdj.load_track(deck, track_id)
+            except ValueError as e:
+                print(f"  ⚠ load_track_on_cdj ignored — {e}")
+                sent = False
+        else:
+            print(f"  ⚠ load_track_on_cdj ignored — no CDJ loader connected ({inp})")
+        # Echo the AI's load intent into the deck's state field regardless of a
+        # connected loader, so the next decision sees what it asked for. The Pro
+        # DJ Link listener (B50) overwrites this with the deck's REAL loaded-track
+        # id once the load lands on the network; this is just the immediate intent.
+        if sent:
+            if deck == "A":
+                state.cdj_a_track = track_id
+            elif deck == "B":
+                state.cdj_b_track = track_id
+
     elif tool == "set_performance_target":
         target = inp["target"]
         if target not in PERFORMANCE_TARGETS:
@@ -367,6 +413,9 @@ async def loop_ai(
     prophet6: "Prophet6Controller | None" = None,
     volca: "VolcaController | None" = None,
     squid: "SquidController | None" = None,
+    djm: "DjmController | None" = None,
+    djs: "DjsController | None" = None,
+    cdj: "CdjController | None" = None,
     control: "SessionControl | None" = None,
 ) -> None:
     """Claude-driven decisions every decision_interval_bars bars.
@@ -437,7 +486,19 @@ async def loop_ai(
 
         for action in actions:
             execute_action(
-                action, force, state, pro3, kboard, mpc, pro2, prophet6, volca, squid
+                action,
+                force,
+                state,
+                pro3,
+                kboard,
+                mpc,
+                pro2,
+                prophet6,
+                volca,
+                squid,
+                djm,
+                djs,
+                cdj,
             )
 
         if actions:

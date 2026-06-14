@@ -21,12 +21,22 @@ from .clock import BarClock, LinkClock, make_clock
 from .config import (
     CDJ_A_PLAYER,
     CDJ_B_PLAYER,
+    CDJ_DECKS,
     CLOCK_KINDS,
     DECISION_INTERVAL_BARS,
     DECISION_TIMEOUT_S,
     DEFAULT_BPM,
     DEFAULT_CLOCK,
     DEFAULT_VOICE_ASSIGNMENTS,
+    DJM_CHANNEL,
+    DJM_CHANNELS,
+    DJM_FILTER_CC,
+    DJM_FILTER_CENTER,
+    DJM_PORT_HINT,
+    DJS_CHANNEL,
+    DJS_PAD_BASE_NOTE,
+    DJS_PAD_COUNT,
+    DJS_PORT_HINT,
     ENERGIES,
     FORCE_CLIP_BASE_NOTE,
     FORCE_CONTROL_CH,
@@ -71,6 +81,7 @@ from .config import (
     VOLCAS,
     Config,
 )
+from .devices.dj import CdjController, DjmController, DjsController
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener, describe_chord, note_name
 from .devices.mpc import MpcController
@@ -134,6 +145,16 @@ __all__ = [
     "SQUID_MUTE_CC",
     "CDJ_A_PLAYER",
     "CDJ_B_PLAYER",
+    "CDJ_DECKS",
+    "DJM_PORT_HINT",
+    "DJM_CHANNEL",
+    "DJM_CHANNELS",
+    "DJM_FILTER_CC",
+    "DJM_FILTER_CENTER",
+    "DJS_PORT_HINT",
+    "DJS_CHANNEL",
+    "DJS_PAD_BASE_NOTE",
+    "DJS_PAD_COUNT",
     "KBOARD_PORT_HINT",
     "KBOARD_INPUT_WINDOW",
     "KBOARD_MODE",
@@ -162,6 +183,9 @@ __all__ = [
     "SessionControl",
     "INTENT_KINDS",
     # devices
+    "CdjController",
+    "DjmController",
+    "DjsController",
     "ForceController",
     "MpcController",
     "Pro2Controller",

@@ -104,6 +104,7 @@ orchestrator/
     ├── volca.py       # Korg Volca rack (texture palette — notes + CC/NRPN, B30/B31)
     ├── squid.py       # Pioneer Toraiz Squid (delegated sequencer — transport/arrange, B41)
     ├── prodj.py       # Pioneer Pro DJ Link listener (CDJ A/B track+BPM → state, B50)
+    ├── dj.py          # Stage 5 DJ control surface — DJM filter / DJS sample / CDJ load (B51)
     └── kboard.py      # K-Board Pro 4 listener/performance handler
 ```
 

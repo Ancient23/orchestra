@@ -5,6 +5,7 @@ K-Board Pro 4 listener (`kboard`). Stage 2 adds more (MPC, Pro 2, Prophet-6,
 volcas, Pro DJ Link) alongside these per the software-stack layout.
 """
 
+from .dj import CdjController, DjmController, DjsController
 from .force import ForceController
 from .kboard import KBoardListener, describe_chord, note_name
 from .mpc import MpcController
@@ -16,6 +17,9 @@ from .squid import SquidController
 from .volca import VolcaController
 
 __all__ = [
+    "CdjController",
+    "DjmController",
+    "DjsController",
     "ForceController",
     "MpcController",
     "Pro2Controller",

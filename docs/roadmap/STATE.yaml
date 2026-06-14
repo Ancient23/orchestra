@@ -5,9 +5,9 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "5 — Stage 5 (DJ performance rig) STARTED. B50 DONE: a Pro DJ Link LISTENER (orchestrator/devices/prodj.py — ProDjListener) over the optional, import-guarded `python-prodj-link` dep (imported as `prodj`, lazily — never imported by the core CLI/loop or the test suite). It runs the library's network listener thread and, via a client-change callback, copies what the two CDJs broadcast (loaded track id + live BPM) into new SessionState fields cdj_a_track / cdj_b_track / cdj_a_bpm / cdj_b_bpm (player-number→deck A/B mapping, configurable via cdj_a_player/cdj_b_player). It is a PURE LISTENER (never sends to the gear). crossfader_position was added to SessionState too but is NOT on Pro DJ Link (DJM-only) so the listener leaves it at its 0.5 default — B51's DJM tools own it. Tests (tests/test_prodj.py) drive a FAKE link source (no network/peers) + assert the import guard. NEXT and LAST is B51 (DJ tools)."
-  cursor: B51              # Stage 5 STARTED (B50 done). Cursor now points at B51 — DJ tools (set_djm_filter / fire_djs_sample / load_track_on_cdj + controllers/executor), fake-backend tested. B51 depends_on [B50] which is now done, so it is actionable. B51 is the LAST pending batch in the roadmap.
-  last_sentinel: CONTINUE  # this iteration IMPLEMENTED B50 — the Pro DJ Link listener (ProDjListener in orchestrator/devices/prodj.py) over an optional, lazily-imported `python-prodj-link` dep, updating new SessionState DJ fields (cdj_a_track/cdj_b_track/cdj_a_bpm/cdj_b_bpm + crossfader_position) from a fake link source. Added Config.cdj_a_player/cdj_b_player (+ ORCH_CDJ_A_PLAYER/ORCH_CDJ_B_PLAYER). 406 tests pass (was 384; +22 in tests/test_prodj.py), ruff clean. The NEXT attempt implements B51 (DJ tools) — the final batch.
+  phase: "ROADMAP COMPLETE — all 5 stages (Phases 0-6) shipped. B51 DONE completes Stage 5 (DJ performance rig) and the whole roadmap: the orchestrator now has HANDS on the DJ side via three tools/controllers (orchestrator/devices/dj.py). set_djm_filter → DjmController sweeps the DJM-A9's per-channel colour/filter knob over MIDI CC (channels 1-4 = CDJ A / CDJ B / DJS / studio side, DJM_FILTER_CC map, 64 = off detent). fire_djs_sample → DjsController triggers one of the DJS-1000's 16 pads as a momentary note_on+note_off (DJS_PAD_BASE_NOTE+pad). load_track_on_cdj → CdjController loads a Rekordbox track id onto deck A/B via an INJECTABLE loader(deck, track_id) callable — track loading is Rekordbox-on-Mac/HID, NOT plain MIDI, so the controller opens no MIDI port; the default no-op loader records the intent and the live Rekordbox/HID loader is flagged to hardware_checklist; the executor echoes the loaded id into state.cdj_a_track/cdj_b_track (the B50 listener overwrites with the real broadcast once the load lands). All three wired through execute_action + loop_ai + main.py (DJM/DJS optional like the other MIDI devices; CDJ loader always available). DJ paragraph added to SYSTEM_PROMPT. Tests (tests/test_dj.py) assert all of it via FakeMidiBackend + a fake loader — no real MIDI port, no HID, no network. NO pending non-gate batches remain; all four gates (B12/B21/B40/B61) resolved. The hardware_checklist is the boundary to studio validation."
+  cursor: done            # ROADMAP COMPLETE — no pending non-gate batches remain and all gates (B12/B21/B40/B61) are resolved. B51 was the LAST pending batch; it is now done.
+  last_sentinel: COMPLETE  # this iteration IMPLEMENTED B51 — the Stage 5 DJ control surface (DjmController/DjsController/CdjController in orchestrator/devices/dj.py) + the three tools (set_djm_filter / fire_djs_sample / load_track_on_cdj) wired through execute_action + loop_ai + main.py, with a DJ SYSTEM_PROMPT paragraph. Added DJM_*/DJS_*/CDJ_DECKS config + Config.djm_port_hint/djm_channel/djs_port_hint/djs_channel (+ ORCH_* env). 453 tests pass (was 406; +47 in tests/test_dj.py), ruff clean. This is the FINAL batch — the roadmap is fully implemented (software-complete; studio validation is the hardware_checklist's job).
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -104,7 +104,7 @@ batches:
     depends_on: [B42]
   - id: B51
     title: DJ tools (DJM filter, DJS sample, CDJ load)
-    status: pending
+    status: done          # Stage 5 DJ control surface (orchestrator/devices/dj.py): set_djm_filter → DjmController (DJM-A9 colour/filter knob over MIDI CC, channels 1-4); fire_djs_sample → DjsController (DJS-1000 16-pad sample triggers, note_on+note_off); load_track_on_cdj → CdjController (CDJ-3000X track loading via an injectable Rekordbox/HID loader — NOT plain MIDI, opens no port; default no-op records intent, live loader flagged to hardware_checklist; executor echoes loaded id into cdj_a_track/cdj_b_track). All three wired through execute_action + loop_ai + main.py; DJ paragraph added to SYSTEM_PROMPT. Asserted via FakeMidiBackend + a fake loader (tests/test_dj.py). THE LAST BATCH — roadmap complete.
     depends_on: [B50]
   - id: B60
     title: Live failure-mode handling
@@ -565,3 +565,46 @@ hardware_checklist:
      — i.e. the Pro DJ Link, Ableton Link, and SQ-1 networks all report the same BPM. CI cannot test
      this (no real peers on any network); compare them with the orchestrator's debug prints in the
      studio every few bars."
+  - "B51: confirm the DJM-A9 colour/filter MIDI map. DjmController.set_filter sends a Control Change
+     on the DJM's single global MIDI channel (DJM_CHANNEL=5 → MIDI ch 6; override ORCH_DJM_CHANNEL),
+     with one CC per input channel from DJM_FILTER_CC ({1:16, 2:17, 3:18, 4:19} — chosen to dodge the
+     synths' standard sound-controller CCs). On the real DJM-A9: (1) confirm its USB MIDI port name
+     contains 'DJM' (ORCH_DJM_PORT_HINT substring match) — adjust if macOS exposes it as e.g.
+     'Pioneer DJM-A9'; (2) confirm the DJM's MIDI output/utility settings transmit on DJM_CHANNEL and
+     that the per-channel COLOR/FILTER knob is MIDI-Learnable to those CCs (Pioneer's MIDI
+     assign/learn) — DJM mixers expose performance controls over MIDI but the EXACT CC numbers /
+     transmit channel are model-specific, so MIDI-Learn each channel's filter knob and fix
+     DJM_FILTER_CC if the unit differs; (3) confirm the value polarity (the code treats 64 as the
+     centre/off detent, <64 low-pass, >64 high-pass — verify the knob's MIDI direction matches, or
+     invert in the prompt/controller). CI asserts only the emitted CC bytes/shape via FakeMidiBackend
+     (no real port)."
+  - "B51: confirm the DJS-1000 sample-pad note-trigger map. DjsController.fire_sample sends a momentary
+     note_on+note_off at DJS_PAD_BASE_NOTE(36)+pad on DJS_CHANNEL (=9 → MIDI ch 10, the GM drum channel;
+     override ORCH_DJS_CHANNEL), for 16 pads. On the real DJS-1000: (1) confirm its USB MIDI port name
+     contains 'DJS' (ORCH_DJS_PORT_HINT substring match) — adjust if macOS exposes it as e.g. 'Toraiz
+     DJS-1000'; (2) in the DJS MIDI settings, confirm/set the pad note-in channel to DJS_CHANNEL and
+     map the 16 performance-sample pads to notes 36-51 (or adjust DJS_PAD_BASE_NOTE / DJS_CHANNEL to the
+     unit's actual pad-note map); (3) decide whether momentary (note_on+immediate note_off) is right for
+     gated vs one-shot sample modes — for gated samples you may want to hold the note for the gesture's
+     length instead of releasing immediately. CI asserts only the emitted note_on/note_off bytes/shape
+     via FakeMidiBackend (no real port)."
+  - "B51: WIRE THE REAL CDJ-3000X TRACK-LOAD PATH — the core open surface of B51. Track loading is NOT
+     plain MIDI: the wiring guide §Stage 5 device table documents it as 'Track loading via
+     Rekordbox-on-Mac ... via HID'. CdjController therefore opens no MIDI port; it drives an injectable
+     loader(deck, track_id) callable, and the DEFAULT loader is a no-op that only records the intent
+     (the executor echoes the loaded track id into state.cdj_a_track/cdj_b_track; the B50 Pro DJ Link
+     listener then overwrites it with the deck's REAL broadcast once the load lands). In the studio,
+     supply a REAL loader and confirm the load path end-to-end: either (a) drive Rekordbox-on-Mac to
+     load a track id onto a linked CDJ deck, or (b) send a Pioneer Pro DJ Link 'load track' command over
+     HID/the network (python-prodj-link may expose a load/relay surface — verify what it actually
+     supports, since the protocol is reverse-engineered and a load-command may not be implemented). Map
+     the AI's track_id to a Rekordbox library track id, confirm deck 'A'/'B' targets the intended
+     physical CDJ (consistent with cdj_a_player/cdj_b_player), and confirm the load does NOT start
+     playback / move the crossfader (the human rides those). CI tests only the injectable-loader contract
+     (a fake loader + the deck→state echo) — no real HID device, no Rekordbox, no network."
+  - "B51: crossfader feedback is NOT wired. state.crossfader_position exists (default 0.5) and the AI is
+     told to read it, but NO tool drives it and the Pro DJ Link listener (B50) does not carry it (it's a
+     DJM-only field). If the AI should SEE the human's live crossfader position, add DJM→Mac feedback
+     (the DJM-A9 can transmit its crossfader/fader positions as MIDI CC — MIDI-Learn or read them and
+     write state.crossfader_position from a small DJM input listener). Out of scope for B51's send-only
+     tools; decide in-studio whether the AI needs crossfader awareness and wire the feedback if so."

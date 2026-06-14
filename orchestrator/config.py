@@ -354,6 +354,57 @@ CDJ_A_PLAYER = 1  # Pro DJ Link player number mapped to deck "A"
 CDJ_B_PLAYER = 2  # Pro DJ Link player number mapped to deck "B"
 
 
+# --- DJ control surface (Stage 5 — B51) ------------------------------------
+# B50 gave the orchestrator EARS on the DJ side (the Pro DJ Link listener). B51
+# gives it HANDS: three tools that actually drive the DJ gear during a set, each
+# matching the documented control surface in the wiring guide §Stage 5 device
+# table:
+#   * set_djm_filter    — DJM-A9 "Live mix master, FX, filter performance" → MIDI CC
+#   * fire_djs_sample   — DJS-1000 "Performance samples" → MIDI note triggers
+#   * load_track_on_cdj — CDJ-3000X "Track loading via Rekordbox-on-Mac ... via HID"
+#
+# DJM-A9: the live mix master. Its per-channel COLOR/FILTER knob is the canonical
+# "filter performance" control (LPF below centre, HPF above) and is exposed over
+# MIDI CC; the AI sweeps it per channel for filter throws. The DJM has four input
+# channels (Ch 1 = CDJ A, Ch 2 = CDJ B, Ch 3 = DJS-1000, Ch 4 = the studio side —
+# wiring guide §Stage 5 final channel allocation). DJM_FILTER_CC maps each channel
+# (1-4) → the CC its colour/filter knob is MIDI-Learned to; the DJM transmits/
+# receives MIDI on a single global channel (DJM_CHANNEL). Value 0-127, 64 ≈ the
+# centre detent (filter off). These CC numbers + the global channel are documented
+# DEFAULTS pending hardware confirmation (see hardware_checklist).
+DJM_PORT_HINT = "DJM"  # substring match on the DJM-A9's USB MIDI port name
+DJM_CHANNEL = 5  # 0-indexed: MIDI ch 6 (distinct from the synths/MPC/Force channels)
+DJM_CHANNELS = (1, 2, 3, 4)  # the DJM-A9's four input channels (1-based, as labelled)
+# Channel (1-4) → CC the colour/filter knob is MIDI-Learned to. Consecutive CCs
+# starting at a high, unused number so they don't collide with the synths' standard
+# sound-controller CCs (74/71/...). Documented default.
+DJM_FILTER_CC = {1: 16, 2: 17, 3: 18, 4: 19}
+DJM_FILTER_CENTER = 64  # value at which the colour/filter knob is "off" (detent)
+
+# DJS-1000: the performance sampler. Each of its 16 pads triggers a sample on an
+# incoming MIDI note (wiring guide: "MIDI note triggers for samples"). Pad P (0-15)
+# fires note DJS_PAD_BASE_NOTE + P on DJS_CHANNEL. Base note 36 mirrors the
+# Force/MPC clip-grid convention (notes 36+) and the General-MIDI drum-pad base.
+# The base note, channel, and pad count are documented DEFAULTS pending hardware
+# confirmation (see hardware_checklist).
+DJS_PORT_HINT = "DJS"  # substring match on the DJS-1000's USB MIDI port name
+DJS_CHANNEL = 9  # 0-indexed: MIDI ch 10 (the GM drum channel; distinct from others)
+DJS_PAD_BASE_NOTE = 36  # pad 0 = note 36, incrementing by 1 across the 16 pads
+DJS_PAD_COUNT = 16  # the DJS-1000 has a 4×4 = 16-pad performance grid
+
+# CDJ-3000X: track loading is NOT a plain-MIDI surface. The wiring guide §Stage 5
+# device table documents it as "Track loading via Rekordbox-on-Mac ... via HID" —
+# i.e. the Mac (running Rekordbox / a HID link over the Pro DJ Link network) tells
+# a CDJ to load a track by its Rekordbox track id, rather than a MIDI message to a
+# port. So CdjController does NOT open a MIDI port; it drives an injectable
+# `loader(deck, track_id)` callable. The live loader (Rekordbox/HID) is the
+# uncertain, hardware-only surface (see hardware_checklist); tests inject a fake
+# loader and assert the recorded (deck, track_id) calls + the deck→state side
+# effect. The two decks are addressed by name "A"/"B" (mapping the same two decks
+# the Pro DJ Link listener watches).
+CDJ_DECKS = ("A", "B")
+
+
 # --- Voice assignment (Stage 2 — B26) -------------------------------------
 # A purely-conceptual mapping the AI maintains in its head (and in state) of
 # which compositional ROLE each device is currently playing. It sends NO MIDI:
@@ -416,6 +467,10 @@ class Config:
     squid_base_channel: int = SQUID_BASE_CHANNEL
     cdj_a_player: int = CDJ_A_PLAYER
     cdj_b_player: int = CDJ_B_PLAYER
+    djm_port_hint: str = DJM_PORT_HINT
+    djm_channel: int = DJM_CHANNEL
+    djs_port_hint: str = DJS_PORT_HINT
+    djs_channel: int = DJS_CHANNEL
     kboard_port_hint: str = KBOARD_PORT_HINT
     kboard_mode: str = KBOARD_MODE
     performance_target: str = PERFORMANCE_TARGET
@@ -468,6 +523,10 @@ class Config:
             ),
             cdj_a_player=int(env.get("ORCH_CDJ_A_PLAYER", defaults.cdj_a_player)),
             cdj_b_player=int(env.get("ORCH_CDJ_B_PLAYER", defaults.cdj_b_player)),
+            djm_port_hint=env.get("ORCH_DJM_PORT_HINT", defaults.djm_port_hint),
+            djm_channel=int(env.get("ORCH_DJM_CHANNEL", defaults.djm_channel)),
+            djs_port_hint=env.get("ORCH_DJS_PORT_HINT", defaults.djs_port_hint),
+            djs_channel=int(env.get("ORCH_DJS_CHANNEL", defaults.djs_channel)),
             kboard_port_hint=env.get(
                 "ORCH_KBOARD_PORT_HINT", defaults.kboard_port_hint
             ),

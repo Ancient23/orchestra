@@ -29,6 +29,7 @@ import typer
 from .agent import MusicAgent, loop_ai, loop_random
 from .clock import make_clock
 from .config import Config
+from .devices.dj import CdjController, DjmController, DjsController
 from .devices.force import ForceController
 from .devices.kboard import KBoardListener
 from .devices.mpc import MpcController
@@ -172,6 +173,35 @@ def cmd_ai(
     except RuntimeError as e:
         print(f"Note: Squid not connected, Squid arrangement disabled. ({e})")
 
+    # The DJM-A9 is optional too (Stage 5 filter performance): if its USB MIDI
+    # port isn't present, run without it and let set_djm_filter degrade to a
+    # warning rather than failing to start.
+    djm = None
+    try:
+        djm = DjmController(
+            MidoBackend.from_hint(config.djm_port_hint), channel=config.djm_channel
+        )
+    except RuntimeError as e:
+        print(f"Note: DJM not connected, filter performance disabled. ({e})")
+
+    # The DJS-1000 is optional too (Stage 5 performance sampler): if its USB MIDI
+    # port isn't present, run without it and let fire_djs_sample degrade to a
+    # warning rather than failing to start.
+    djs = None
+    try:
+        djs = DjsController(
+            MidoBackend.from_hint(config.djs_port_hint), channel=config.djs_channel
+        )
+    except RuntimeError as e:
+        print(f"Note: DJS-1000 not connected, sample triggers disabled. ({e})")
+
+    # The CDJ loader is always available: it opens no MIDI port. Track loading is
+    # via Rekordbox-on-Mac / HID (not plain MIDI), so by default this records the
+    # AI's load intent without a real HID device (the live loader is a
+    # hardware-only surface — see hardware_checklist). load_track_on_cdj still
+    # echoes the intent into state so the next decision sees it.
+    cdj = CdjController()
+
     # The K-Board is optional too: without it the loop just runs with an empty
     # user_input (the AI leads). When present, run it in the configured mode
     # (default "listening"; "performance" forwards notes to a target synth).
@@ -236,6 +266,9 @@ def cmd_ai(
                 prophet6,
                 volca,
                 squid,
+                djm,
+                djs,
+                cdj,
                 control,
             )
         )
@@ -257,3 +290,8 @@ def cmd_ai(
             volca.close()
         if squid is not None:
             squid.close()
+        if djm is not None:
+            djm.close()
+        if djs is not None:
+            djs.close()
+        cdj.close()

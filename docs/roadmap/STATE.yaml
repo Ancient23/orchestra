@@ -5,9 +5,9 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "4 — Stage 4 (Toraiz Squid) IN PROGRESS. B41 DONE: a SquidController over documented MIDI (transport Start/Stop/Continue + optional clock + track mute/unmute + pattern-select), asserted via FakeMidiBackend, NO SysEx serializer, wired as an optional device in the CLI. NEXT is B42 (arrangement decision shape: tool(s) + system-prompt so the AI ARRANGES pre-loaded patterns — routes to the B41 controller). The Squid/DJ chain B42→B50→B51 remains actionable."
-  cursor: B42              # B41 DONE (SquidController over documented MIDI). Cursor now points at B42 — Squid arrangement decision shape: AI tool(s) (select-pattern / mute-track) + system-prompt text so the AI treats the SQUID as a delegated sequencer it ARRANGES (not one it writes notes into), routing arrangement actions to the B41 SquidController.execute_action already carries a squid=None passthrough param ready for the B42 tool branch. SMF-via-SQUID-Manager stays out of scope for the live loop.
-  last_sentinel: CONTINUE  # this iteration IMPLEMENTED B41 — orchestrator/devices/squid.py SquidController (transport + clock + mute/unmute + pattern-select over documented MIDI, NO SysEx), config (SQUID_* defaults + ORCH_SQUID_* env), wired optional into main.py + loop_ai + execute_action passthrough, 35 FakeMidiBackend byte-shape tests. The NEXT attempt implements B42 (Squid arrangement tools + prompt, routing to this controller).
+  phase: "4 — Stage 4 (Toraiz Squid) COMPLETE. B41 DONE: a SquidController over documented MIDI (transport + optional clock + mute/unmute + pattern-select), NO SysEx. B42 DONE: the Squid arrangement decision shape — three AI tools (select_squid_pattern, set_squid_track_mute, set_squid_transport) + system-prompt text framing the Squid as a DELEGATED SEQUENCER the AI ARRANGES (not one it writes notes into), routed through execute_action's squid passthrough to the B41 SquidController, asserted via FakeMidiBackend. Stage 4 is finished. NEXT is B50 (Stage 5 / DJ — Pro DJ Link listener + state fields)."
+  cursor: B50              # Stage 4 (B40→B41→B42) COMPLETE. Cursor now points at B50 — Stage 5 (DJ performance rig): a python-prodj-link listener thread (optional dep) updating new SessionState fields (cdj_a_track/b_track, cdj_a_bpm/b_bpm, crossfader_position), driven by a fake link source in tests. Then B51 (DJ tools). B50 depends_on [B42] which is now done, so it is actionable.
+  last_sentinel: CONTINUE  # this iteration IMPLEMENTED B42 — Squid arrangement tools (select_squid_pattern / set_squid_track_mute / set_squid_transport) in tools.py, a DELEGATED-SEQUENCER system-prompt paragraph, executor branches in agent.py routing to the B41 SquidController (with squid_patterns / squid_muted_tracks echoed in SessionState), and FakeMidiBackend routing tests in tests/test_squid.py. 384 tests pass, ruff clean. The NEXT attempt implements B50 (Pro DJ Link listener).
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -96,7 +96,7 @@ batches:
     depends_on: [B40]
   - id: B42
     title: Squid arrangement decision shape (AI arranges pre-loaded patterns, not notes)
-    status: pending
+    status: done          # three AI tools (select_squid_pattern / set_squid_track_mute / set_squid_transport) + DELEGATED-SEQUENCER prompt text, routed through execute_action's squid passthrough to the B41 SquidController; asserted via FakeMidiBackend. NO note-writing surface. Completes Stage 4.
     depends_on: [B41]
   - id: B50
     title: Pro DJ Link listener + state fields
@@ -524,3 +524,19 @@ hardware_checklist:
      FakeMidiBackend (transport = System Real-Time 0xFA/0xFC/0xFB, clock 0xF8; pattern-select =
      program_change; mute/unmute = control_change CC9; controller NEVER emits SysEx) — no real
      port, so the live incoming-MIDI acceptance + the learnable mapping are unverified in CI."
+  - "B42: confirm the AI's Squid ARRANGEMENT gestures land musically on the real unit, given the
+     B41 incoming-MIDI mapping holds. The AI now drives three tools — select_squid_pattern(track,
+     pattern), set_squid_track_mute(track, muted), set_squid_transport(start/stop/continue) — at
+     the SECTION level via execute_action -> the B41 SquidController. PREREQUISITE: load the
+     Squid's per-track patterns by hand BEFORE the set (programmatic pattern LOADING only exists
+     via the closed SQUID Manager GUI / SMF import, which is explicitly OUT OF SCOPE for the live
+     loop — the AI only SELECTS among pre-loaded patterns, it never writes notes). In the studio:
+     (1) lay out which pattern index = which musical part per track so the AI's pattern numbers
+     map to intended parts (the tool text steers it to section-level swaps, not note edits);
+     (2) confirm a select_squid_pattern swap takes effect on the NEXT pattern boundary (not mid-
+     bar) so re-arranging on the 8-bar decision cycle stays in time; (3) confirm set_squid_track_
+     mute reads as a clean layer drop/return at the section change. If the unit does NOT accept
+     pattern-select / mute over incoming MIDI (see the B41 item's fallback), the AI's live Squid
+     surface collapses to set_squid_transport only — pre-arrange by hand and let it start/stop
+     sections. CI asserts only that each tool routes through execute_action to the controller and
+     emits the right MIDI via FakeMidiBackend (no real port); the musical timing is unverified."

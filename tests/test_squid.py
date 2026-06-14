@@ -32,13 +32,22 @@ from orchestrator import (
     SQUID_TRACK_COUNT,
     Config,
     FakeMidiBackend,
+    ForceController,
+    SessionState,
     SquidController,
+    SYSTEM_PROMPT,
+    TOOLS,
+    execute_action,
 )
 
 
 def make_squid() -> tuple[SquidController, FakeMidiBackend]:
     backend = FakeMidiBackend()
     return SquidController(backend), backend
+
+
+def _state() -> SessionState:
+    return SessionState(bpm=124.0, bar=0, bars_since_change=0)
 
 
 # --- Transport: System Real-Time messages (channel-less) ------------------
@@ -268,3 +277,220 @@ def test_squid_controller_is_exported():
     import orchestrator
 
     assert "SquidController" in orchestrator.__all__
+
+
+# --- B42: arrangement decision shape — tools + executor routing -----------
+#
+# B42 gives the AI a way to ARRANGE the Squid (select a pre-loaded pattern on a
+# track, mute/unmute a track, run the transport) rather than write notes into it.
+# These tests assert the arrangement *actions* route through `execute_action` to
+# the B41 SquidController and emit the right MIDI via FakeMidiBackend.
+
+
+def _squid_tool(name: str) -> dict:
+    return next(t for t in TOOLS if t["name"] == name)
+
+
+def test_arrangement_tools_are_registered():
+    """The three B42 arrangement tools are in the AI's toolkit."""
+    names = {t["name"] for t in TOOLS}
+    assert {
+        "select_squid_pattern",
+        "set_squid_track_mute",
+        "set_squid_transport",
+    } <= names
+
+
+def test_arrangement_tools_have_no_note_writing_surface():
+    """B42 hard constraint: the AI ARRANGES the Squid, it never writes notes —
+    so no Squid tool exposes a `note`/`notes` input (that's the synths' job)."""
+    for name in ("select_squid_pattern", "set_squid_track_mute", "set_squid_transport"):
+        props = _squid_tool(name)["input_schema"]["properties"]
+        assert "note" not in props and "notes" not in props
+
+
+def test_select_pattern_enums_match_the_squid_dimensions():
+    """Tool bounds derive from the Squid's real 16×16 track/pattern grid."""
+    props = _squid_tool("select_squid_pattern")["input_schema"]["properties"]
+    assert props["track"]["maximum"] == SQUID_TRACK_COUNT - 1
+    assert props["pattern"]["maximum"] == SQUID_PATTERN_COUNT - 1
+
+
+def test_execute_action_routes_select_pattern_to_controller():
+    """select_squid_pattern → SquidController.select_pattern → Program Change."""
+    backend = FakeMidiBackend()
+    force = ForceController(FakeMidiBackend())
+    squid = SquidController(backend)
+    state = _state()
+
+    execute_action(
+        {"tool": "select_squid_pattern", "input": {"track": 3, "pattern": 5}},
+        force,
+        state,
+        squid=squid,
+    )
+
+    assert len(backend.sent) == 1
+    msg = backend.sent[0]
+    assert msg.type == "program_change"
+    assert msg.program == 5
+    assert msg.channel == SQUID_BASE_CHANNEL + 3
+    # Arrangement echoed in state so the next decision sees it (str track key).
+    assert state.squid_patterns["3"] == 5
+    assert state.last_actions[-1] == {
+        "tool": "select_squid_pattern",
+        "input": {"track": 3, "pattern": 5},
+    }
+
+
+def test_execute_action_routes_mute_track_to_controller():
+    """set_squid_track_mute(muted=True) → SquidController.mute_track → CC 127."""
+    backend = FakeMidiBackend()
+    force = ForceController(FakeMidiBackend())
+    squid = SquidController(backend)
+    state = _state()
+
+    execute_action(
+        {"tool": "set_squid_track_mute", "input": {"track": 2, "muted": True}},
+        force,
+        state,
+        squid=squid,
+    )
+
+    assert len(backend.sent) == 1
+    msg = backend.sent[0]
+    assert msg.type == "control_change"
+    assert msg.control == SQUID_MUTE_CC
+    assert msg.value == 127
+    assert msg.channel == SQUID_BASE_CHANNEL + 2
+    assert state.squid_muted_tracks == [2]
+
+
+def test_execute_action_routes_unmute_track_to_controller():
+    """set_squid_track_mute(muted=False) → SquidController.unmute_track → CC 0,
+    and clears the track from the muted-tracks state."""
+    backend = FakeMidiBackend()
+    force = ForceController(FakeMidiBackend())
+    squid = SquidController(backend)
+    state = _state()
+    state.squid_muted_tracks = [2, 5]
+
+    execute_action(
+        {"tool": "set_squid_track_mute", "input": {"track": 2, "muted": False}},
+        force,
+        state,
+        squid=squid,
+    )
+
+    assert backend.sent[0].type == "control_change"
+    assert backend.sent[0].value == 0
+    assert backend.sent[0].channel == SQUID_BASE_CHANNEL + 2
+    assert state.squid_muted_tracks == [5]
+
+
+@pytest.mark.parametrize(
+    "action,want_type,want_bytes",
+    [
+        ("start", "start", [0xFA]),
+        ("stop", "stop", [0xFC]),
+        ("continue", "continue", [0xFB]),
+    ],
+)
+def test_execute_action_routes_transport_to_controller(action, want_type, want_bytes):
+    """set_squid_transport routes start/stop/continue to the controller's
+    System Real-Time transport messages."""
+    backend = FakeMidiBackend()
+    force = ForceController(FakeMidiBackend())
+    squid = SquidController(backend)
+    state = _state()
+
+    execute_action(
+        {"tool": "set_squid_transport", "input": {"action": action}},
+        force,
+        state,
+        squid=squid,
+    )
+
+    assert len(backend.sent) == 1
+    assert backend.sent[0].type == want_type
+    assert backend.sent[0].bytes() == want_bytes
+
+
+def test_execute_action_squid_degrades_without_controller():
+    """With squid=None the arrangement actions are a no-op send-wise (no crash),
+    and the AI's pattern intent is still recorded in state."""
+    force = ForceController(FakeMidiBackend())
+    state = _state()
+
+    execute_action(
+        {"tool": "select_squid_pattern", "input": {"track": 1, "pattern": 7}},
+        force,
+        state,
+        squid=None,
+    )
+    execute_action(
+        {"tool": "set_squid_transport", "input": {"action": "start"}},
+        force,
+        state,
+        squid=None,
+    )
+
+    assert state.squid_patterns["1"] == 7
+    assert state.last_actions[-1]["tool"] == "set_squid_transport"
+
+
+def test_execute_action_select_pattern_out_of_range_is_ignored():
+    """An out-of-range pattern is warned-and-skipped, not a crash, and emits no
+    MIDI and records no arrangement (mirrors the other validated tool paths)."""
+    backend = FakeMidiBackend()
+    force = ForceController(FakeMidiBackend())
+    squid = SquidController(backend)
+    state = _state()
+
+    execute_action(
+        {
+            "tool": "select_squid_pattern",
+            "input": {"track": 0, "pattern": SQUID_PATTERN_COUNT},
+        },
+        force,
+        state,
+        squid=squid,
+    )
+
+    assert backend.sent == []  # rejected — nothing went to the wire
+    assert "0" not in state.squid_patterns
+
+
+def test_execute_action_squid_arrangement_never_emits_sysex():
+    """B42 inherits the B40/B41 constraint: arranging the Squid through the
+    executor must never produce a SysEx message."""
+    backend = FakeMidiBackend()
+    force = ForceController(FakeMidiBackend())
+    squid = SquidController(backend)
+    state = _state()
+
+    for action in (
+        {"tool": "set_squid_transport", "input": {"action": "start"}},
+        {"tool": "select_squid_pattern", "input": {"track": 0, "pattern": 1}},
+        {"tool": "set_squid_track_mute", "input": {"track": 0, "muted": True}},
+        {"tool": "set_squid_track_mute", "input": {"track": 0, "muted": False}},
+    ):
+        execute_action(action, force, state, squid=squid)
+
+    assert backend.sent
+    assert all(m.type != "sysex" for m in backend.sent)
+
+
+def test_system_prompt_frames_squid_as_arranged_not_written():
+    """The system prompt must tell the AI it ARRANGES the Squid's pre-loaded
+    patterns rather than writing notes into it (the B42 decision shape)."""
+    assert "Squid" in SYSTEM_PROMPT
+    assert "DELEGATED SEQUENCER" in SYSTEM_PROMPT
+    assert "select_squid_pattern" in SYSTEM_PROMPT
+
+
+def test_session_state_serializes_squid_arrangement():
+    state = _state()
+    blob = state.to_json()
+    assert "squid_patterns" in blob
+    assert "squid_muted_tracks" in blob

@@ -34,6 +34,15 @@ class SessionState:
     # gestures, so unlike the sustained synth voices we keep only the most recent
     # trigger — echoed in state so the next decision sees what the rack last did.
     volca_last: list | None = None
+    # Arrangement state of the Pioneer Toraiz Squid (delegated sequencer, B42).
+    # The AI ARRANGES the Squid's pre-loaded patterns rather than writing notes:
+    # `squid_patterns` maps a track index -> the pattern currently selected on it
+    # (set by select_squid_pattern); `squid_muted_tracks` is the sorted list of
+    # tracks currently muted (set by set_squid_track_mute). Both are echoed in
+    # state so the next decision sees how the Squid is currently arranged. Keyed
+    # by str(track) because JSON object keys are strings (to_json round-trips).
+    squid_patterns: dict = field(default_factory=dict)
+    squid_muted_tracks: list = field(default_factory=list)
     last_actions: list = field(default_factory=list)
     # Rolling summary of what the human just played on the K-Board (listening
     # mode). Empty when nothing was played since the last decision. The Listener

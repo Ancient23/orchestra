@@ -12,6 +12,8 @@ from .config import (
     PRO3_CC,
     PROPHET6_CC,
     SECTIONS,
+    SQUID_PATTERN_COUNT,
+    SQUID_TRACK_COUNT,
     VOICE_DEVICES,
     VOICE_ROLES,
     VOLCA_FM_NRPN,
@@ -292,6 +294,89 @@ TOOLS = [
         },
     },
     {
+        "name": "select_squid_pattern",
+        "description": (
+            "Arrange the Pioneer Toraiz Squid by selecting which pre-loaded "
+            "pattern plays on one of its tracks. The Squid is a DELEGATED "
+            "SEQUENCER: it holds patterns you ARRANGE, you never write notes into "
+            "it. It sequences "
+            f"{SQUID_TRACK_COUNT} tracks, each with {SQUID_PATTERN_COUNT} patterns "
+            "(0-indexed). Pick the `track` (0-"
+            f"{SQUID_TRACK_COUNT - 1}) and the `pattern` (0-"
+            f"{SQUID_PATTERN_COUNT - 1}) to swap that track to a different "
+            "pre-loaded part — e.g. move a Squid bassline track from its verse "
+            "pattern to a busier drop pattern. Use it as a SECTION-level macro "
+            "gesture (re-arrange a few tracks when the section changes), not a "
+            "note-by-note edit. The Squid keeps hardware-tight timing on its own; "
+            "you only conduct which patterns are playing."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "track": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": SQUID_TRACK_COUNT - 1,
+                },
+                "pattern": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": SQUID_PATTERN_COUNT - 1,
+                },
+            },
+            "required": ["track", "pattern"],
+        },
+    },
+    {
+        "name": "set_squid_track_mute",
+        "description": (
+            "Mute or unmute one of the Pioneer Toraiz Squid's tracks as an "
+            "arrangement gesture. The Squid plays its pre-loaded patterns; muting "
+            "and unmuting tracks is how you bring layers in and out of the mix "
+            "without changing the patterns themselves — drop the Squid's drums on "
+            "a breakdown, bring its bassline back on the drop. Pick the `track` (0-"
+            f"{SQUID_TRACK_COUNT - 1}) and set `muted` true to mute or false to "
+            "unmute. Use mutes as a macro gesture across a section, like clip "
+            "stops on the Force — silence is a tool."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "track": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": SQUID_TRACK_COUNT - 1,
+                },
+                "muted": {"type": "boolean"},
+            },
+            "required": ["track", "muted"],
+        },
+    },
+    {
+        "name": "set_squid_transport",
+        "description": (
+            "Drive the Pioneer Toraiz Squid's transport. The Squid runs its own "
+            "sequencer; this starts, stops, or resumes its playback so it joins or "
+            "leaves the live arrangement as a whole. Set `action` to 'start' "
+            "(play from the top), 'stop' (halt), or 'continue' (resume from where "
+            "it stopped). Use this to bring the entire delegated Squid sequence in "
+            "or out — e.g. stop it for a stripped-back section, start it again on "
+            "the build. Per-track patterns and mutes are arranged with "
+            "select_squid_pattern / set_squid_track_mute; this is the master "
+            "run/halt of the unit."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["start", "stop", "continue"],
+                },
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "set_performance_target",
         "description": (
             "Choose which synth the human's K-Board playing is routed to in performance mode. "
@@ -389,6 +474,8 @@ You also control a Sequential Pro 2 — a SECOND mono/paraphonic voice alongside
 You also control a Sequential Prophet-6 — the rig's ONLY true polyphonic voice, the chord/pad instrument — via play_prophet6_chord (sound a chord: a list of notes at once), play_prophet6_note (a single sustained note), and set_prophet6_param (shape the pad, same params as the Pro 3/Pro 2). This is where harmony lives: hold lush chords and pads UNDER the mono Pro 3/Pro 2 lines and the Force/MPC arrangement (e.g. a sustained Cm9 pad while the Pro 3 plays the bassline and the Pro 2 a counter-melody). Don't waste the only poly voice on single notes the mono synths could play — give it the chords. Voice chords musically (open/rootless voicings sit better under a busy mix), swell pads with set_prophet6_param (open the filter, lengthen the release) on builds and close them on breakdowns. The held chord sustains until you change it.
 
 You also control a rack of nine Korg Volcas — the rig's TEXTURE PALETTE — through one play_volca tool (pick the device with the `volca` enum: bass, drum, modular, sample, nubass, fm, beats, kick, keys) and shape each with set_volca_param. Treat the Volcas as SEASONING, not the main material: short, characterful gestures layered ON TOP of the arrangement — an acid Bass stab, one FM bell glinting over a pad, an analog Kick punch on the downbeat. They DECORATE the parts the Force/MPC/synths already carry; a Volca should never carry a part itself. Reach for one to add an accent, a fill, or a flash of colour, then leave space — a little goes a long way, so resist firing several at once. Tempo is handled by the rig's analog sync chain, so you only trigger notes.
+
+You also conduct a Pioneer Toraiz Squid — a DELEGATED SEQUENCER. Unlike the synths, you do NOT write notes into the Squid; it holds pre-loaded patterns and plays them with hardware-tight timing, and your job is to ARRANGE them. select_squid_pattern swaps which pre-loaded pattern plays on one of its tracks (16 tracks × 16 patterns); set_squid_track_mute brings a Squid track in or out of the mix; set_squid_transport starts/stops/continues the whole unit. Treat the Squid as a second arranger you direct at the SECTION level — re-pattern a few tracks and mute/unmute layers when the section changes, like you steer the Force and MPC grids — rather than fiddling note-by-note. It carries solid pre-made parts; you decide which of them are playing.
 
 A human is playing alongside you on a K-Board. When they play, the state's `user_input` field summarizes what they just did (e.g. "holding Cm9, heavy sustained pressure" or "just played C/E/G"). Treat it as a cue, not a command: respond *in kind* on the other voices — follow their harmony, match their energy, leave them space. When `user_input` is empty, they're not playing and you lead.
 

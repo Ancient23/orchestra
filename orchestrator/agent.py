@@ -256,6 +256,61 @@ def execute_action(
         else:
             print(f"  ⚠ set_volca_param ignored — no Volca rack connected ({inp})")
 
+    elif tool == "select_squid_pattern":
+        track = inp["track"]
+        pattern = inp["pattern"]
+        if squid is not None:
+            try:
+                squid.select_pattern(track, pattern)
+            except ValueError as e:
+                # An out-of-range track/pattern must not kill the live set — warn
+                # and skip, mirroring the other validated tool paths.
+                print(f"  ⚠ select_squid_pattern ignored — {e}")
+            else:
+                # Record the arrangement only after a successful send.
+                state.squid_patterns[str(track)] = pattern
+        else:
+            print(f"  ⚠ select_squid_pattern ignored — no Squid connected ({inp})")
+            state.squid_patterns[str(track)] = pattern
+
+    elif tool == "set_squid_track_mute":
+        track = inp["track"]
+        muted = inp["muted"]
+        sent = True
+        if squid is not None:
+            try:
+                squid.set_track_muted(track, muted)
+            except ValueError as e:
+                print(f"  ⚠ set_squid_track_mute ignored — {e}")
+                sent = False
+        else:
+            print(f"  ⚠ set_squid_track_mute ignored — no Squid connected ({inp})")
+        # Track which Squid tracks are muted so the next decision sees it (echoed
+        # in state regardless of a connected unit, like the other devices).
+        if sent:
+            muted_set = set(state.squid_muted_tracks)
+            if muted:
+                muted_set.add(track)
+            else:
+                muted_set.discard(track)
+            state.squid_muted_tracks = sorted(muted_set)
+
+    elif tool == "set_squid_transport":
+        squid_action = inp["action"]
+        if squid is not None:
+            if squid_action == "start":
+                squid.start()
+            elif squid_action == "stop":
+                squid.stop()
+            elif squid_action == "continue":
+                squid.continue_()
+            else:
+                print(
+                    f"  ⚠ set_squid_transport ignored — unknown action ({squid_action})"
+                )
+        else:
+            print(f"  ⚠ set_squid_transport ignored — no Squid connected ({inp})")
+
     elif tool == "set_performance_target":
         target = inp["target"]
         if target not in PERFORMANCE_TARGETS:

@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+from dataclasses import dataclass
 
 from anthropic import AsyncAnthropic
 
@@ -141,6 +142,341 @@ class MusicAgent:
         return actions
 
 
+@dataclass
+class Controllers:
+    """The rig's device controllers in one container — the executor's HANDS.
+
+    Holds the always-present ``force`` plus every optional controller (each
+    ``None`` when that device isn't connected). Bundling them means call sites
+    (``loop_ai``, ``main.py``) hand ONE object to the executor instead of
+    threading 11-13 positional args, and adding a device is one field here + one
+    registry entry, not three signature edits.
+    """
+
+    force: ForceController
+    pro3: "Pro3Controller | None" = None
+    kboard: "KBoardListener | None" = None
+    mpc: "MpcController | None" = None
+    pro2: "Pro2Controller | None" = None
+    prophet6: "Prophet6Controller | None" = None
+    volca: "VolcaController | None" = None
+    squid: "SquidController | None" = None
+    djm: "DjmController | None" = None
+    djs: "DjsController | None" = None
+    cdj: "CdjController | None" = None
+
+
+# --- Tool handlers ---------------------------------------------------------
+# One handler per AI tool, each ``(inp, state, c) -> None``. EVERY handler that
+# reaches a controller does so through ``_guarded`` (below), which runs the
+# controller call under a shared ``try/except ValueError`` — so a single
+# out-of-range note/velocity/CC/track value is WARNED-AND-SKIPPED uniformly
+# across every device tool, never raised. This is the codebase's #1 invariant
+# (a bad model decision must never crash the live set), made uniform: the old
+# if/elif ladder guarded the macro tools but not the play_*/param/Force paths.
+
+
+def _guarded(label: str, inp: dict, fn) -> bool:
+    """Run a controller call, warning-and-skipping on a ValueError.
+
+    Returns True if the call ran without a ValueError (so callers can record
+    state only on a successful send), False if it was rejected. ``fn`` is a
+    zero-arg callable wrapping the controller method.
+    """
+    try:
+        fn()
+    except ValueError as e:
+        print(f"  ⚠ {label} ignored — {e}")
+        return False
+    return True
+
+
+def _h_launch_force_clip(inp, state, c):
+    if _guarded(
+        "launch_force_clip",
+        inp,
+        lambda: c.force.launch_clip(inp["track"], inp["scene"]),
+    ):
+        state.active_clips = [x for x in state.active_clips if x[0] != inp["track"]]
+        state.active_clips.append([inp["track"], inp["scene"]])
+
+
+def _h_stop_force_track(inp, state, c):
+    if _guarded("stop_force_track", inp, lambda: c.force.stop_track(inp["track"])):
+        state.active_clips = [x for x in state.active_clips if x[0] != inp["track"]]
+
+
+def _h_launch_mpc_clip(inp, state, c):
+    if c.mpc is not None:
+        _guarded(
+            "launch_mpc_clip",
+            inp,
+            lambda: c.mpc.launch_clip(inp["track"], inp["scene"]),
+        )
+    else:
+        print(f"  ⚠ launch_mpc_clip ignored — no MPC connected ({inp})")
+    # Track MPC clip state regardless so the next decision sees the intent.
+    state.mpc_active_clips = [x for x in state.mpc_active_clips if x[0] != inp["track"]]
+    state.mpc_active_clips.append([inp["track"], inp["scene"]])
+
+
+def _h_stop_mpc_track(inp, state, c):
+    if c.mpc is not None:
+        _guarded("stop_mpc_track", inp, lambda: c.mpc.stop_track(inp["track"]))
+    else:
+        print(f"  ⚠ stop_mpc_track ignored — no MPC connected ({inp})")
+    state.mpc_active_clips = [x for x in state.mpc_active_clips if x[0] != inp["track"]]
+
+
+def _h_set_pro3_param(inp, state, c):
+    if c.pro3 is not None:
+        _guarded(
+            "set_pro3_param", inp, lambda: c.pro3.set_param(inp["param"], inp["value"])
+        )
+    else:
+        print(f"  ⚠ set_pro3_param ignored — no Pro 3 connected ({inp})")
+
+
+def _h_play_pro2_note(inp, state, c):
+    note = inp["note"]
+    velocity = inp.get("velocity", 100)
+    if c.pro2 is not None:
+        _guarded("play_pro2_note", inp, lambda: c.pro2.play_note(note, velocity))
+    else:
+        print(f"  ⚠ play_pro2_note ignored — no Pro 2 connected ({inp})")
+    # Track the Pro 2's current note regardless so the next decision sees it
+    # (mono voice → at most one note held).
+    state.pro2_note = note
+
+
+def _h_set_pro2_param(inp, state, c):
+    if c.pro2 is not None:
+        _guarded(
+            "set_pro2_param", inp, lambda: c.pro2.set_param(inp["param"], inp["value"])
+        )
+    else:
+        print(f"  ⚠ set_pro2_param ignored — no Pro 2 connected ({inp})")
+
+
+def _h_play_prophet6_chord(inp, state, c):
+    notes = list(inp["notes"])
+    velocity = inp.get("velocity", 100)
+    if c.prophet6 is not None:
+        _guarded(
+            "play_prophet6_chord", inp, lambda: c.prophet6.play_chord(notes, velocity)
+        )
+    else:
+        print(f"  ⚠ play_prophet6_chord ignored — no Prophet-6 connected ({inp})")
+    # Track the held chord regardless so the next decision sees the harmony
+    # (poly voice → a list of notes; calling again replaces the held chord).
+    state.prophet6_notes = notes
+
+
+def _h_play_prophet6_note(inp, state, c):
+    note = inp["note"]
+    velocity = inp.get("velocity", 100)
+    if c.prophet6 is not None:
+        _guarded(
+            "play_prophet6_note", inp, lambda: c.prophet6.play_note(note, velocity)
+        )
+    else:
+        print(f"  ⚠ play_prophet6_note ignored — no Prophet-6 connected ({inp})")
+    state.prophet6_notes = [note]
+
+
+def _h_set_prophet6_param(inp, state, c):
+    if c.prophet6 is not None:
+        _guarded(
+            "set_prophet6_param",
+            inp,
+            lambda: c.prophet6.set_param(inp["param"], inp["value"]),
+        )
+    else:
+        print(f"  ⚠ set_prophet6_param ignored — no Prophet-6 connected ({inp})")
+
+
+def _h_play_volca(inp, state, c):
+    target_volca = inp["volca"]
+    note = inp["note"]
+    velocity = inp.get("velocity", 100)
+    if c.volca is not None:
+        _guarded(
+            "play_volca", inp, lambda: c.volca.play_note(target_volca, note, velocity)
+        )
+    else:
+        print(f"  ⚠ play_volca ignored — no Volca rack connected ({inp})")
+    # Record the last Volca trigger regardless so the next decision sees it
+    # (the rack plays short one-shot gestures; we keep only the most recent).
+    state.volca_last = [target_volca, note]
+
+
+def _h_set_volca_param(inp, state, c):
+    if c.volca is not None:
+        _guarded(
+            "set_volca_param",
+            inp,
+            lambda: c.volca.set_param(inp["volca"], inp["param"], inp["value"]),
+        )
+    else:
+        print(f"  ⚠ set_volca_param ignored — no Volca rack connected ({inp})")
+
+
+def _h_select_squid_pattern(inp, state, c):
+    track = inp["track"]
+    pattern = inp["pattern"]
+    if c.squid is not None:
+        if _guarded(
+            "select_squid_pattern", inp, lambda: c.squid.select_pattern(track, pattern)
+        ):
+            # Record the arrangement only after a successful send.
+            state.squid_patterns[str(track)] = pattern
+    else:
+        print(f"  ⚠ select_squid_pattern ignored — no Squid connected ({inp})")
+        state.squid_patterns[str(track)] = pattern
+
+
+def _h_set_squid_track_mute(inp, state, c):
+    track = inp["track"]
+    muted = inp["muted"]
+    sent = True
+    if c.squid is not None:
+        sent = _guarded(
+            "set_squid_track_mute", inp, lambda: c.squid.set_track_muted(track, muted)
+        )
+    else:
+        print(f"  ⚠ set_squid_track_mute ignored — no Squid connected ({inp})")
+    # Track which Squid tracks are muted so the next decision sees it (echoed
+    # in state regardless of a connected unit, like the other devices).
+    if sent:
+        muted_set = set(state.squid_muted_tracks)
+        if muted:
+            muted_set.add(track)
+        else:
+            muted_set.discard(track)
+        state.squid_muted_tracks = sorted(muted_set)
+
+
+def _h_set_squid_transport(inp, state, c):
+    squid_action = inp["action"]
+    if c.squid is None:
+        print(f"  ⚠ set_squid_transport ignored — no Squid connected ({inp})")
+        return
+    transport = {
+        "start": c.squid.start,
+        "stop": c.squid.stop,
+        "continue": c.squid.continue_,
+    }
+    fn = transport.get(squid_action)
+    if fn is None:
+        print(f"  ⚠ set_squid_transport ignored — unknown action ({squid_action})")
+        return
+    _guarded("set_squid_transport", inp, fn)
+
+
+def _h_set_djm_filter(inp, state, c):
+    if c.djm is not None:
+        _guarded(
+            "set_djm_filter",
+            inp,
+            lambda: c.djm.set_filter(inp["channel"], inp["value"]),
+        )
+    else:
+        print(f"  ⚠ set_djm_filter ignored — no DJM connected ({inp})")
+
+
+def _h_fire_djs_sample(inp, state, c):
+    if c.djs is not None:
+        _guarded("fire_djs_sample", inp, lambda: c.djs.fire_sample(inp["pad"]))
+    else:
+        print(f"  ⚠ fire_djs_sample ignored — no DJS-1000 connected ({inp})")
+
+
+def _h_load_track_on_cdj(inp, state, c):
+    deck = inp["deck"]
+    track_id = inp["track_id"]
+    sent = True
+    if c.cdj is not None:
+        sent = _guarded(
+            "load_track_on_cdj", inp, lambda: c.cdj.load_track(deck, track_id)
+        )
+    else:
+        print(f"  ⚠ load_track_on_cdj ignored — no CDJ loader connected ({inp})")
+    # Echo the AI's load intent into the deck's state field regardless of a
+    # connected loader, so the next decision sees what it asked for. The Pro DJ
+    # Link listener (B50) overwrites this with the deck's REAL loaded-track id
+    # once the load lands on the network; this is just the immediate intent.
+    if sent:
+        if deck == "A":
+            state.cdj_a_track = track_id
+        elif deck == "B":
+            state.cdj_b_track = track_id
+
+
+def _h_set_performance_target(inp, state, c):
+    target = inp["target"]
+    if target not in PERFORMANCE_TARGETS:
+        print(f"  ⚠ set_performance_target ignored — unknown target ({target})")
+    elif c.kboard is not None:
+        # Guarded like every controller call: even though `target` is in the
+        # enum, set_target validates against the live vocabulary, so a guard
+        # keeps a rejected re-route from crashing the set.
+        if _guarded("set_performance_target", inp, lambda: c.kboard.set_target(target)):
+            state.performance_target = target
+            print(f"  → performance target = {target}")
+    else:
+        # No K-Board connected: still record the AI's intent in state so the
+        # next decision sees it; nothing to route.
+        state.performance_target = target
+        print(f"  → performance target = {target} (no K-Board connected)")
+
+
+def _h_assign_voice(inp, state, c):
+    role = inp["role"]
+    device = inp["device"]
+    if role not in VOICE_ROLES:
+        print(f"  ⚠ assign_voice ignored — unknown role ({role})")
+    elif device != VOICE_CLEAR and device not in VOICE_DEVICES:
+        print(f"  ⚠ assign_voice ignored — unknown device ({device})")
+    else:
+        # 'none' clears the role; any real device claims it. Pure planning
+        # state — no MIDI is sent (the AI plays the role separately).
+        state.voice_assignments[role] = None if device == VOICE_CLEAR else device
+        print(f"  → voice {role} = {state.voice_assignments[role]}")
+
+
+def _h_set_section(inp, state, c):
+    state.section = inp["section"]
+    state.energy = inp["energy"]
+    print(f"  → section={inp['section']} energy={inp['energy']}")
+
+
+# tool name → handler. The single dispatch table the executor walks; an unknown
+# tool simply isn't here and is recorded in last_actions without side effects.
+_HANDLERS = {
+    "launch_force_clip": _h_launch_force_clip,
+    "stop_force_track": _h_stop_force_track,
+    "launch_mpc_clip": _h_launch_mpc_clip,
+    "stop_mpc_track": _h_stop_mpc_track,
+    "set_pro3_param": _h_set_pro3_param,
+    "play_pro2_note": _h_play_pro2_note,
+    "set_pro2_param": _h_set_pro2_param,
+    "play_prophet6_chord": _h_play_prophet6_chord,
+    "play_prophet6_note": _h_play_prophet6_note,
+    "set_prophet6_param": _h_set_prophet6_param,
+    "play_volca": _h_play_volca,
+    "set_volca_param": _h_set_volca_param,
+    "select_squid_pattern": _h_select_squid_pattern,
+    "set_squid_track_mute": _h_set_squid_track_mute,
+    "set_squid_transport": _h_set_squid_transport,
+    "set_djm_filter": _h_set_djm_filter,
+    "fire_djs_sample": _h_fire_djs_sample,
+    "load_track_on_cdj": _h_load_track_on_cdj,
+    "set_performance_target": _h_set_performance_target,
+    "assign_voice": _h_assign_voice,
+    "set_section": _h_set_section,
+}
+
+
 def execute_action(
     action: dict,
     force: ForceController,
@@ -155,239 +491,35 @@ def execute_action(
     djm: "DjmController | None" = None,
     djs: "DjsController | None" = None,
     cdj: "CdjController | None" = None,
+    controllers: "Controllers | None" = None,
 ) -> None:
+    """Route one parsed AI action to its device handler.
+
+    Backwards-compatible signature: callers may pass the controllers positionally
+    /by keyword as before, OR hand a prebuilt ``Controllers`` container via
+    ``controllers=`` (what ``loop_ai`` does). Dispatch goes through ``_HANDLERS``;
+    every handler that reaches a controller does so under a shared ValueError
+    guard, so one out-of-range value is warned-and-skipped, never raised.
+    """
+    c = controllers or Controllers(
+        force=force,
+        pro3=pro3,
+        kboard=kboard,
+        mpc=mpc,
+        pro2=pro2,
+        prophet6=prophet6,
+        volca=volca,
+        squid=squid,
+        djm=djm,
+        djs=djs,
+        cdj=cdj,
+    )
     tool = action["tool"]
     inp = action["input"]
 
-    if tool == "launch_force_clip":
-        force.launch_clip(inp["track"], inp["scene"])
-        state.active_clips = [c for c in state.active_clips if c[0] != inp["track"]]
-        state.active_clips.append([inp["track"], inp["scene"]])
-
-    elif tool == "stop_force_track":
-        force.stop_track(inp["track"])
-        state.active_clips = [c for c in state.active_clips if c[0] != inp["track"]]
-
-    elif tool == "launch_mpc_clip":
-        if mpc is not None:
-            mpc.launch_clip(inp["track"], inp["scene"])
-        else:
-            print(f"  ⚠ launch_mpc_clip ignored — no MPC connected ({inp})")
-        # Track MPC clip state regardless so the next decision sees the intent.
-        state.mpc_active_clips = [
-            c for c in state.mpc_active_clips if c[0] != inp["track"]
-        ]
-        state.mpc_active_clips.append([inp["track"], inp["scene"]])
-
-    elif tool == "stop_mpc_track":
-        if mpc is not None:
-            mpc.stop_track(inp["track"])
-        else:
-            print(f"  ⚠ stop_mpc_track ignored — no MPC connected ({inp})")
-        state.mpc_active_clips = [
-            c for c in state.mpc_active_clips if c[0] != inp["track"]
-        ]
-
-    elif tool == "set_pro3_param":
-        if pro3 is not None:
-            pro3.set_param(inp["param"], inp["value"])
-        else:
-            print(f"  ⚠ set_pro3_param ignored — no Pro 3 connected ({inp})")
-
-    elif tool == "play_pro2_note":
-        note = inp["note"]
-        velocity = inp.get("velocity", 100)
-        if pro2 is not None:
-            pro2.play_note(note, velocity)
-        else:
-            print(f"  ⚠ play_pro2_note ignored — no Pro 2 connected ({inp})")
-        # Track the Pro 2's current note regardless so the next decision sees it
-        # (mono voice → at most one note held).
-        state.pro2_note = note
-
-    elif tool == "set_pro2_param":
-        if pro2 is not None:
-            pro2.set_param(inp["param"], inp["value"])
-        else:
-            print(f"  ⚠ set_pro2_param ignored — no Pro 2 connected ({inp})")
-
-    elif tool == "play_prophet6_chord":
-        notes = list(inp["notes"])
-        velocity = inp.get("velocity", 100)
-        if prophet6 is not None:
-            prophet6.play_chord(notes, velocity)
-        else:
-            print(f"  ⚠ play_prophet6_chord ignored — no Prophet-6 connected ({inp})")
-        # Track the held chord regardless so the next decision sees the harmony
-        # (poly voice → a list of notes; calling again replaces the held chord).
-        state.prophet6_notes = notes
-
-    elif tool == "play_prophet6_note":
-        note = inp["note"]
-        velocity = inp.get("velocity", 100)
-        if prophet6 is not None:
-            prophet6.play_note(note, velocity)
-        else:
-            print(f"  ⚠ play_prophet6_note ignored — no Prophet-6 connected ({inp})")
-        state.prophet6_notes = [note]
-
-    elif tool == "set_prophet6_param":
-        if prophet6 is not None:
-            prophet6.set_param(inp["param"], inp["value"])
-        else:
-            print(f"  ⚠ set_prophet6_param ignored — no Prophet-6 connected ({inp})")
-
-    elif tool == "play_volca":
-        target_volca = inp["volca"]
-        note = inp["note"]
-        velocity = inp.get("velocity", 100)
-        if volca is not None:
-            volca.play_note(target_volca, note, velocity)
-        else:
-            print(f"  ⚠ play_volca ignored — no Volca rack connected ({inp})")
-        # Record the last Volca trigger regardless so the next decision sees it
-        # (the rack plays short one-shot gestures; we keep only the most recent).
-        state.volca_last = [target_volca, note]
-
-    elif tool == "set_volca_param":
-        if volca is not None:
-            try:
-                volca.set_param(inp["volca"], inp["param"], inp["value"])
-            except ValueError as e:
-                # An ill-formed (volca, param) pair must not kill the live set —
-                # warn and skip, mirroring the other validated tool paths.
-                print(f"  ⚠ set_volca_param ignored — {e}")
-        else:
-            print(f"  ⚠ set_volca_param ignored — no Volca rack connected ({inp})")
-
-    elif tool == "select_squid_pattern":
-        track = inp["track"]
-        pattern = inp["pattern"]
-        if squid is not None:
-            try:
-                squid.select_pattern(track, pattern)
-            except ValueError as e:
-                # An out-of-range track/pattern must not kill the live set — warn
-                # and skip, mirroring the other validated tool paths.
-                print(f"  ⚠ select_squid_pattern ignored — {e}")
-            else:
-                # Record the arrangement only after a successful send.
-                state.squid_patterns[str(track)] = pattern
-        else:
-            print(f"  ⚠ select_squid_pattern ignored — no Squid connected ({inp})")
-            state.squid_patterns[str(track)] = pattern
-
-    elif tool == "set_squid_track_mute":
-        track = inp["track"]
-        muted = inp["muted"]
-        sent = True
-        if squid is not None:
-            try:
-                squid.set_track_muted(track, muted)
-            except ValueError as e:
-                print(f"  ⚠ set_squid_track_mute ignored — {e}")
-                sent = False
-        else:
-            print(f"  ⚠ set_squid_track_mute ignored — no Squid connected ({inp})")
-        # Track which Squid tracks are muted so the next decision sees it (echoed
-        # in state regardless of a connected unit, like the other devices).
-        if sent:
-            muted_set = set(state.squid_muted_tracks)
-            if muted:
-                muted_set.add(track)
-            else:
-                muted_set.discard(track)
-            state.squid_muted_tracks = sorted(muted_set)
-
-    elif tool == "set_squid_transport":
-        squid_action = inp["action"]
-        if squid is not None:
-            if squid_action == "start":
-                squid.start()
-            elif squid_action == "stop":
-                squid.stop()
-            elif squid_action == "continue":
-                squid.continue_()
-            else:
-                print(
-                    f"  ⚠ set_squid_transport ignored — unknown action ({squid_action})"
-                )
-        else:
-            print(f"  ⚠ set_squid_transport ignored — no Squid connected ({inp})")
-
-    elif tool == "set_djm_filter":
-        if djm is not None:
-            try:
-                djm.set_filter(inp["channel"], inp["value"])
-            except ValueError as e:
-                # An out-of-range channel/value must not kill the live set —
-                # warn and skip, mirroring the other validated tool paths.
-                print(f"  ⚠ set_djm_filter ignored — {e}")
-        else:
-            print(f"  ⚠ set_djm_filter ignored — no DJM connected ({inp})")
-
-    elif tool == "fire_djs_sample":
-        if djs is not None:
-            try:
-                djs.fire_sample(inp["pad"])
-            except ValueError as e:
-                print(f"  ⚠ fire_djs_sample ignored — {e}")
-        else:
-            print(f"  ⚠ fire_djs_sample ignored — no DJS-1000 connected ({inp})")
-
-    elif tool == "load_track_on_cdj":
-        deck = inp["deck"]
-        track_id = inp["track_id"]
-        sent = True
-        if cdj is not None:
-            try:
-                cdj.load_track(deck, track_id)
-            except ValueError as e:
-                print(f"  ⚠ load_track_on_cdj ignored — {e}")
-                sent = False
-        else:
-            print(f"  ⚠ load_track_on_cdj ignored — no CDJ loader connected ({inp})")
-        # Echo the AI's load intent into the deck's state field regardless of a
-        # connected loader, so the next decision sees what it asked for. The Pro
-        # DJ Link listener (B50) overwrites this with the deck's REAL loaded-track
-        # id once the load lands on the network; this is just the immediate intent.
-        if sent:
-            if deck == "A":
-                state.cdj_a_track = track_id
-            elif deck == "B":
-                state.cdj_b_track = track_id
-
-    elif tool == "set_performance_target":
-        target = inp["target"]
-        if target not in PERFORMANCE_TARGETS:
-            print(f"  ⚠ set_performance_target ignored — unknown target ({target})")
-        elif kboard is not None:
-            kboard.set_target(target)
-            state.performance_target = target
-            print(f"  → performance target = {target}")
-        else:
-            # No K-Board connected: still record the AI's intent in state so the
-            # next decision sees it; nothing to route.
-            state.performance_target = target
-            print(f"  → performance target = {target} (no K-Board connected)")
-
-    elif tool == "assign_voice":
-        role = inp["role"]
-        device = inp["device"]
-        if role not in VOICE_ROLES:
-            print(f"  ⚠ assign_voice ignored — unknown role ({role})")
-        elif device != VOICE_CLEAR and device not in VOICE_DEVICES:
-            print(f"  ⚠ assign_voice ignored — unknown device ({device})")
-        else:
-            # 'none' clears the role; any real device claims it. Pure planning
-            # state — no MIDI is sent (the AI plays the role separately).
-            state.voice_assignments[role] = None if device == VOICE_CLEAR else device
-            print(f"  → voice {role} = {state.voice_assignments[role]}")
-
-    elif tool == "set_section":
-        state.section = inp["section"]
-        state.energy = inp["energy"]
-        print(f"  → section={inp['section']} energy={inp['energy']}")
+    handler = _HANDLERS.get(tool)
+    if handler is not None:
+        handler(inp, state, c)
 
     state.last_actions.append({"tool": tool, "input": inp})
     state.last_actions = state.last_actions[-5:]
@@ -417,10 +549,17 @@ async def loop_ai(
     djs: "DjsController | None" = None,
     cdj: "CdjController | None" = None,
     control: "SessionControl | None" = None,
+    controllers: "Controllers | None" = None,
 ) -> None:
     """Claude-driven decisions every decision_interval_bars bars.
 
-    If a `kboard` listener is connected, its rolling summary of what the human
+    Controllers may be passed either as the individual ``pro3``/``kboard``/…
+    keyword args (used by the tests) OR as a prebuilt ``Controllers`` container
+    via ``controllers=`` (what ``main.py`` hands over, so the live call site
+    doesn't thread 11-13 positional args). When a container is given, the
+    individual keyword args are ignored.
+
+    If a K-Board listener is connected, its rolling summary of what the human
     just played is copied into `state.user_input` right before each decision so
     the agent can respond to it, then cleared so the next window starts fresh.
 
@@ -431,6 +570,26 @@ async def loop_ai(
     while `control.muted` is set, so a human can take the wheel without stopping
     the set. Without `control`, behaviour is exactly as before (headless CLI).
     """
+    # One controllers container for the run — handed to the executor each action
+    # so the dispatch never threads 11-13 positional args (see Controllers). Use
+    # the prebuilt container if given, else assemble one from the keyword args.
+    if controllers is None:
+        controllers = Controllers(
+            force=force,
+            pro3=pro3,
+            kboard=kboard,
+            mpc=mpc,
+            pro2=pro2,
+            prophet6=prophet6,
+            volca=volca,
+            squid=squid,
+            djm=djm,
+            djs=djs,
+            cdj=cdj,
+        )
+    # Resolve the K-Board from the container so the loop's summary/clear path uses
+    # the same listener regardless of how controllers were supplied.
+    kboard = controllers.kboard
     # Share the web server's state object when wired; otherwise own a fresh one.
     state = (
         control.state
@@ -485,21 +644,15 @@ async def loop_ai(
             kboard.clear()
 
         for action in actions:
-            execute_action(
-                action,
-                force,
-                state,
-                pro3,
-                kboard,
-                mpc,
-                pro2,
-                prophet6,
-                volca,
-                squid,
-                djm,
-                djs,
-                cdj,
-            )
+            # Belt-and-suspenders on top of the per-handler ValueError guards:
+            # NO controller exception (of any class) may escape to asyncio.run and
+            # tear down the live set. One bad action is logged and skipped; the
+            # loop keeps advancing. This is the codebase's #1 invariant — a single
+            # bad model decision must never crash the performance.
+            try:
+                execute_action(action, force, state, controllers=controllers)
+            except Exception as e:
+                print(f"  ⚠ action skipped — {action.get('tool', '?')} raised: {e}")
 
         if actions:
             state.bars_since_change = 0

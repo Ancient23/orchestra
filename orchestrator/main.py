@@ -26,7 +26,7 @@ import threading
 import mido
 import typer
 
-from .agent import MusicAgent, loop_ai, loop_random
+from .agent import Controllers, MusicAgent, loop_ai, loop_random
 from .clock import make_clock
 from .config import Config
 from .devices.dj import CdjController, DjmController, DjsController
@@ -252,6 +252,22 @@ def cmd_ai(
         ).start()
         print(f"Web dashboard: http://127.0.0.1:{web_port}/")
 
+    # Bundle the rig's controllers once so the loop call site hands the executor
+    # ONE container instead of threading every controller positionally.
+    controllers = Controllers(
+        force=force,
+        pro3=pro3,
+        kboard=kboard,
+        mpc=mpc,
+        pro2=pro2,
+        prophet6=prophet6,
+        volca=volca,
+        squid=squid,
+        djm=djm,
+        djs=djs,
+        cdj=cdj,
+    )
+
     try:
         asyncio.run(
             loop_ai(
@@ -259,17 +275,8 @@ def cmd_ai(
                 bar_clock,
                 agent,
                 config.decision_interval_bars,
-                pro3,
-                kboard,
-                mpc,
-                pro2,
-                prophet6,
-                volca,
-                squid,
-                djm,
-                djs,
-                cdj,
-                control,
+                control=control,
+                controllers=controllers,
             )
         )
     except KeyboardInterrupt:

@@ -25,6 +25,7 @@ from ..config import (
     KBOARD_MODE,
     KBOARD_MODES,
     PERFORMANCE_TARGET,
+    PERFORMANCE_TARGETS,
 )
 from ..midi import MidiInputBackend
 
@@ -150,12 +151,20 @@ class KBoardListener:
     def set_target(self, name: str) -> None:
         """Re-route the performance passthrough to a different target synth.
 
-        Validates `name` against the configured targets; subsequent forwarded
-        notes go to the new target. Raises ValueError on an unknown target.
+        Validates `name` against the configured VOCABULARY — the
+        ``PERFORMANCE_TARGETS`` enum the AI chooses from, plus any extra targets
+        actually wired into this listener — and just sets ``self._target``. It
+        does NOT require the target's controller to be present: if the rig is
+        partial (e.g. K-Board connected, Pro 3 absent so ``targets == {}``), the
+        forward path already no-ops on an absent controller (see ``_on_message``),
+        so the AI's only valid enum value (``pro3``) must NOT raise here just
+        because that synth happens to be unplugged. Raises ValueError only for a
+        name outside the known vocabulary entirely.
         """
-        if name not in self.targets:
+        known = set(PERFORMANCE_TARGETS) | set(self.targets)
+        if name not in known:
             raise ValueError(
-                f"Unknown performance target '{name}'. Known: {sorted(self.targets)}"
+                f"Unknown performance target '{name}'. Known: {sorted(known)}"
             )
         with self._lock:
             self._target = name

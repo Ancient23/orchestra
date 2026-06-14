@@ -16,7 +16,7 @@ Run modes:
     python -m orchestrator ai              # Claude-driven decisions
 """
 
-from .agent import MusicAgent, execute_action, loop_ai, loop_random
+from .agent import Controllers, MusicAgent, execute_action, loop_ai, loop_random
 from .clock import BarClock, LinkClock, make_clock
 from .config import (
     CDJ_A_PLAYER,
@@ -202,6 +202,7 @@ __all__ = [
     "SYSTEM_PROMPT",
     # agent
     "MusicAgent",
+    "Controllers",
     "execute_action",
     "loop_random",
     "loop_ai",

@@ -77,7 +77,7 @@ Five hardware stages, each tied to software changes. Full detail in `software-st
 | 1 | Force, Pro 3, K-Board | Single-file orchestrator, function shape, 3 tools |
 | 2 | MPC, Pro 2, Prophet-6, Mackie, mioXM | Module split, aalink, more tools, voice assignment |
 | 3 | 9 Volcas, SQ-1 | `play_volca` tool, texture-palette concept |
-| 4 | Toraiz Squid | SysEx pattern writes, AI thinks in patterns not notes |
+| 4 | Toraiz Squid | Squid controller over documented MIDI (transport + mute/unmute + pattern-select); AI *arranges* pre-loaded patterns, not notes |
 | 5 | CDJs, DJM-A9, DJS-1000 | Pro DJ Link listener, DJ tools, full live rig |
 
 ## Open questions
@@ -86,6 +86,7 @@ Five hardware stages, each tied to software changes. Full detail in `software-st
 - **How to evaluate "musically sensible."** Right now it's vibes. Do I need a concrete eval — recorded sessions, A/B listening, anything quantifiable? Probably not at Stage 1, flag for Stage 2.
 - **Failure modes during a live set.** API call times out mid-set: currently the loop skips one cycle and continues. Good enough, or do I want a fallback (random mode? cached prior decision? local LLM at Stage 5)?
 - **Persistence between sessions.** Should the orchestrator remember what it did last set, what worked, what didn't? Out of scope at Stage 1; revisit if interesting.
+- **Squid integration shape at Stage 4.** ~~AI writes patterns to the Squid via SysEx.~~ **Resolved:** research (against the 177-page Operating Instructions + the v1.10 firmware addendum) found **no public Squid SysEx pattern-dump format** — the SQUID exposes only documented MIDI transport/clock + Note-record + front-panel mute/pattern-select to an external host. Stage 4 is reshaped: the AI *arranges* pre-loaded Squid patterns (transport, mute/unmute, pattern-select) rather than serializing note patterns. Offline SMF import via the closed SQUID Manager app is a possible future between-sets path, out of scope for the live loop.
 
 ## Cross-doc dependencies
 

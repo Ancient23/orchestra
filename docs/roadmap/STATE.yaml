@@ -5,9 +5,9 @@
 # A fresh, zero-context agent resumes entirely from this file + ROADMAP.md.
 
 status:
-  phase: "3 — Stage 3 (Volca texture palette) COMPLETE; B60 (live failure-mode handling) + B61 gate (resolved: build web UI) + B62 (FastAPI+htmx live dashboard) all done → the ONLY remaining work is Stage 4 (Toraiz Squid), blocked on the B40 input gate"
-  cursor: B40              # B61 web-UI gate RESOLVED (build now) and B62 (web dashboard) IMPLEMENTED this iteration. Cursor now points at B40 — the last remaining actionable item, a GATE(input) (Squid SysEx implementation chart, deps [B31] done): a worker must SURFACE the request for the Toraiz Squid MIDI implementation chart / SysEx pattern-dump spec and STOP, not invent the format. The whole Squid/DJ chain B41→B42→B50→B51 sits behind it. No non-gate work remains.
-  last_sentinel: CONTINUE  # this iteration resolved the B61 gate (commit 1) and implemented B62 (commit 2), both non-gate; the NEXT attempt hits the B40 input gate (no non-gate work remains)
+  phase: "4 — Stage 4 (Toraiz Squid) UNBLOCKED. The B40 input gate is RESOLVED by research + human decision: there is NO public Squid SysEx pattern-dump format (verified against the 177-page Operating Instructions + the v1.10 firmware addendum). Stage 4 is reshaped from a SysEx serializer to the documented MIDI control surface — B41 (SquidController: transport + mute/unmute + pattern-select) and B42 (AI arranges pre-loaded patterns, not notes). The Squid/DJ chain B41→B42→B50→B51 is now actionable."
+  cursor: B41              # B40 gate RESOLVED via research → reshape (this iteration: spec + docs only, no feature code). Cursor now points at B41 — Squid controller over DOCUMENTED MIDI: a SquidController emitting transport (Start/Stop/Continue) + optional clock + track mute/unmute + pattern-select, asserted via FakeMidiBackend. NO SysEx serializer (the format does not exist). hardware_checklist B41: verify whether mute/unmute + pattern-change accept INCOMING MIDI on the real unit; if not, fall back to "pre-arrange patterns by hand, AI triggers sections via transport."
+  last_sentinel: CONTINUE  # this iteration resolved the B40 input gate via research (no public SysEx format → reshape) and re-authored B41/B42 + corrected the docs that asserted the SysEx premise; NO feature code changed. The NEXT attempt implements B41 (Squid controller over documented MIDI).
   consecutive_failures: 0
   updated: 2026-06-13
 
@@ -87,15 +87,15 @@ batches:
     depends_on: [B30]
   - id: B40
     title: "GATE(input): Squid SysEx implementation chart"
-    status: pending
+    status: done          # gate RESOLVED via research → reshape: no public Squid SysEx format exists; Stage 4 reshaped to documented MIDI surface — see gates: below
     gate: input
     depends_on: [B31]
   - id: B41
-    title: write_squid_pattern SysEx serialization
+    title: Squid controller over documented MIDI (transport + mute/unmute + pattern-select)
     status: pending
     depends_on: [B40]
   - id: B42
-    title: Pattern-oriented decision shape
+    title: Squid arrangement decision shape (AI arranges pre-loaded patterns, not notes)
     status: pending
     depends_on: [B41]
   - id: B50
@@ -299,7 +299,44 @@ gates:
       - id: b
         label: "Not yet — stay headless (CLI only); revisit later."
 
-# Things the loop implemented + mock-tested in code but that only a human with the physical
+  - batch: B40
+    title: "Squid SysEx implementation chart / pattern-dump spec — the external input Stage 4 was gated on"
+    raised: 2026-06-13
+    status: resolved          # resolved by research + human decision; no longer blocking
+    answered: 2026-06-13
+    decision: "Reshape Stage 4 to the documented MIDI surface — the requested SysEx format does not exist publicly."
+    research_outcome: |
+      NO PUBLIC SYSEX FORMAT EXISTS. High-confidence finding from the primary sources:
+      the 177-page Pioneer Toraiz SQUID Operating Instructions + the firmware v1.10
+      addendum. Full-text scans of both official PDFs return ZERO matches for
+      "System Exclusive" / "SysEx" / "MIDI Implementation Chart" / manufacturer ID. No
+      community reverse-engineering project exists. The original Stage-4 premise
+      (write_squid_pattern serializing a 16-step pattern to a Squid SysEx pattern-dump
+      format) is built on a format that does not exist.
+
+      What the SQUID DOES expose to an external MIDI host (documented): timing CLOCK,
+      Start/Stop/Continue TRANSPORT, and Note On/Off (+velocity) on a selectable Rec
+      channel for interactive real-time/step RECORDING only. Plus CV/Gate out, DIN sync,
+      and Pro DJ Link. Its live-performance model is pre-loaded patterns per track that
+      are MUTED/UNMUTED and PATTERN-SELECTED (documented front-panel; whether mute/unmute
+      + pattern-change are reachable via INCOMING MIDI must be verified on real hardware —
+      see hardware_checklist B41). Programmatic pattern LOADING only exists via SQUID
+      Manager (a closed GUI app, undocumented USB protocol, SMF import/export) — an
+      offline/between-sets path, NOT a live one.
+    answer: |
+      RESHAPE STAGE 4 TO THE REAL CONTROL SURFACE. Do NOT keep the SysEx model and do NOT
+      gate on a nonexistent chart. B41 becomes a SquidController over documented MIDI only
+      (transport Start/Stop/Continue + optional clock sync, plus track mute/unmute and
+      pattern-select macros — no SysEx serializer). B42 becomes an arrangement decision
+      shape: the AI treats the SQUID as a delegated sequencer it ARRANGES (select pattern N
+      on track T, mute/unmute tracks) rather than one it writes notes into. SMF-via-SQUID-
+      Manager is an offline/undocumented FUTURE option, explicitly out of scope for the live
+      loop. B40 is resolved (status: done) by this reshape; the audit trail is kept here.
+    question: |
+      INPUT NEEDED — B40: The Toraiz Squid MIDI implementation chart / SysEx pattern-dump
+      spec. Stage 4 (B41 write_squid_pattern) was premised on serializing a 16-step pattern
+      to the Squid's real SysEx pattern format. The loop must not invent that format — supply
+      the documented spec, or confirm none exists and how Stage 4 should be reshaped.
 # rig can confirm. NOT blockers — handed over at the end for an in-studio session.
 hardware_checklist:
   - "B10: confirm each PRO3_CC# against the real Pro 3 — cutoff=74, resonance=71,

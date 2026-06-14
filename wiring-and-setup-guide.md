@@ -29,7 +29,7 @@ This gives the AI a single, clean live-performance gesture for the entire studio
 | Mac Mini | Orchestrator, runs Python agent | n/a (it *is* the AI) |
 | Akai Force | Live-arrangement matrix (Ableton Session View) | MIDI clip launching, scene fires, CV/Gate to Pro 3 |
 | MPC Live 2 | Beat/finished material playback, second pattern source | MIDI sequence triggers, 8 CV/Gate outs |
-| Toraiz Squid | Delegated sequencer; writes the AI's notes for it | SysEx pattern writes, MIDI track muting, CV out |
+| Toraiz Squid | Delegated sequencer; plays its own pre-loaded patterns, AI arranges them | MIDI transport (Start/Stop/Continue) + clock, track mute/unmute + pattern-select, CV out |
 | Pioneer CDJ-3000X (×2) | Track playback for DJ side | Track loading via Rekordbox-on-Mac, hot cues, beat jumps via HID |
 | DJM-A9 | Live mix master, FX, filter performance | MIDI CC for filters/EQ/FX, channel faders |
 | DJS-1000 | Performance samples (stabs, drops, vocal hits) | MIDI note triggers for samples, scene changes |
@@ -210,12 +210,14 @@ Pick A if your mioXM has the ports (mio10 has 10 outs, plenty); B if you're shor
 ## Stage 4 — Sequencer extension (Toraiz Squid)
 
 **Adds:** Pioneer Toraiz Squid.
-**Goal:** Delegate note-level sequencing. AI writes patterns *to* the Squid; Squid plays them. Frees the Mac from the timing-critical path for individual notes. Also a Pro DJ Link bridge — Squid joins the Pioneer network natively.
+**Goal:** Delegate note-level sequencing. The Squid plays its **own pre-loaded patterns** with hardware-tight timing; the AI *arranges* them — transport, track mute/unmute, pattern-select — over documented MIDI. Frees the Mac from the timing-critical path for individual notes. Also a Pro DJ Link bridge — Squid joins the Pioneer network natively.
+
+> **Reality check (research, June 2026):** the Toraiz SQUID has **no publicly documented SysEx pattern-write/dump format** — confirmed against the 177-page Operating Instructions and the v1.10 firmware addendum (zero "SysEx" / "MIDI Implementation Chart" / manufacturer-ID matches), and no community reverse-engineering project exists. To an external MIDI host the SQUID exposes **timing clock, Start/Stop/Continue transport, and Note On/Off (+velocity) on a selectable Rec channel for recording only**, plus CV/Gate, DIN sync, and Pro DJ Link. Track **mute/unmute** and **pattern-select** are documented as front-panel operations — whether they accept *incoming* MIDI must be verified on the real unit. Programmatic pattern *loading* exists only via the closed **SQUID Manager** app (undocumented USB protocol, SMF import/export) — an offline/between-sets path, not the live loop. So the AI does **not** write patterns to the Squid; it arranges patterns the Squid already holds.
 
 ### Wiring additions
 
 ```
-USB hub ──> Squid USB-B    (for SysEx pattern writes from Mac)
+USB hub ──> Squid USB-B    (USB MIDI: transport/clock + mute/pattern-select; also SQUID Manager offline)
 
 Squid MIDI Out ──> mioXM DIN In   (Squid drives synths via MIDI through the interface)
 
@@ -227,13 +229,13 @@ Squid Ethernet (LINK) ──> reserved for Stage 5's Pro DJ Link switch
 
 ### Setup steps
 
-1. **USB MIDI**: Squid shows up as a USB MIDI device on the Mac. Bidirectional — Mac sends pattern data via SysEx, Squid sends MIDI clock/notes back.
-2. **Squid as sequencer for Volcas**: optional but powerful. Squid can dedicate a track per Volca, you write 16-step patterns on the Squid's hardware grid, AI mutes/unmutes tracks via MIDI CC. A great fallback for low-AI-load situations.
-3. **AI writes to Squid via SysEx**: high-leverage move. The orchestrator generates a 16-step pattern (using Claude or a small note-generation model), serializes to Squid SysEx format, dumps it into a track slot. Squid plays it. Refer to Squid's MIDI implementation chart for the SysEx format.
+1. **USB MIDI**: Squid shows up as a USB MIDI device on the Mac. Bidirectional — the orchestrator sends transport (Start/Stop/Continue), optional MIDI clock, and (if the unit accepts them over MIDI) track mute/unmute + pattern-select; the Squid sends MIDI clock/notes back.
+2. **Pre-load the patterns by hand**: program your 16-step patterns on the Squid's hardware grid, one track per voice (e.g. a track per Volca). The AI does not author these — it triggers and rearranges them live. A great fallback for low-AI-load situations.
+3. **AI arranges the Squid over MIDI** (high-leverage move): the orchestrator drives transport (start/stop/continue, clock sync) and issues track **mute/unmute** + **pattern-select** as macro gestures to shape the arrangement in real time — no SysEx, no pattern serialization. *If* mute/unmute and pattern-change turn out **not** to accept incoming MIDI on your unit (they are documented as front-panel), fall back to pre-arranging patterns by hand and letting the AI trigger sections via transport only. Offline, generated/imported patterns can be loaded via **SQUID Manager** (SMF import) between sets — undocumented USB protocol, out of scope for the live loop.
 
 ### Why Squid earns its keep
 
-Without Squid, the Mac has to be on the critical path for every MIDI note → audible jitter risk if anything else slows down Python (GC, Claude API latency spike, etc.). With Squid, the Mac writes patterns at *its* leisure (every 4–8 bars) and Squid plays them with hardware-tight timing. Single most important reliability improvement to the whole system.
+Without Squid, the Mac has to be on the critical path for every MIDI note → audible jitter risk if anything else slows down Python (GC, Claude API latency spike, etc.). With Squid, the patterns live on the hardware and play with hardware-tight timing; the Mac only *arranges* them at its leisure (every 4–8 bars) via transport + mute/unmute + pattern-select. Single most important reliability improvement to the whole system.
 
 ---
 

@@ -29,7 +29,8 @@ A coding agent has no Force, no Pro 3, no CDJs. To keep the loop self-verifying:
    with canned `tool_use` responses — **no live paid API calls and no hardware are ever
    required to mark a software batch done.**
 3. **Things only the human-with-the-rig can confirm** (CC maps track the real synth, CV
-   scaling, live tempo-lock within ±0.1 BPM, a SysEx dump actually plays) are NOT blockers.
+   scaling, live tempo-lock within ±0.1 BPM, a transport/mute message actually moves the
+   hardware) are NOT blockers.
    The worker implements + mock-tests them, then appends an item to
    `hardware_checklist` in STATE.yaml. They get confirmed in a real studio session, not by
    the loop.
@@ -39,8 +40,10 @@ A coding agent has no Force, no Pro 3, no CDJs. To keep the loop self-verifying:
 - **`gate: decision`** — a first-class product/architecture choice the loop must not make
   unilaterally (PRD calls several of these out). The worker emits `HUMAN_GATE` with
   copy-pasteable options and stops. Downstream batches depend on the answer.
-- **`gate: input`** — an external artifact the loop cannot invent (e.g. the Toraiz Squid
-  SysEx implementation chart). Worker emits `HUMAN_GATE` requesting it.
+- **`gate: input`** — an external artifact or fact the loop cannot invent (e.g. a hardware
+  MIDI implementation detail). Worker emits `HUMAN_GATE` requesting it. (B40 was such a gate:
+  research resolved it by finding the requested Squid SysEx format does not exist publicly, and
+  a human reshaped Stage 4 to the documented MIDI surface — see B40 below.)
 - Hardware *verification* is never a gate — see above.
 
 ## Out of scope (documented non-goals, not batches)
@@ -203,19 +206,43 @@ A batch is *actionable* when `status: pending` and every `depends_on` is `done`.
 
 ### Phase 4 — Stage 4 (Toraiz Squid)
 
-#### B40 — GATE (input): Squid SysEx implementation chart
-- **gate: input.** Pattern dumps need the Squid's real SysEx format; the loop must not invent
-  it. Request the MIDI implementation chart / SysEx pattern-dump spec. `depends_on: [B31]`.
+#### B40 — GATE (input): Squid SysEx implementation chart — RESOLVED via research
+- **gate: input. RESOLVED 2026-06-13 via research + human decision; status: done.** The original
+  premise (a `write_squid_pattern` serializing a 16-step pattern to a Squid SysEx pattern-dump
+  format) was built on a format that **does not exist publicly.** Full-text scans of both primary
+  sources — the 177-page Pioneer Toraiz SQUID Operating Instructions and the firmware v1.10
+  addendum — return zero "System Exclusive" / "SysEx" / "MIDI Implementation Chart" / manufacturer
+  ID. No community reverse-engineering project exists. What the SQUID *does* expose to an external
+  MIDI host (documented): **timing clock**, **Start/Stop/Continue transport**, and **Note On/Off
+  (+velocity) on a selectable Rec channel for interactive real-time/step recording only** — plus
+  CV/Gate, DIN sync, and Pro DJ Link. Its live model is pre-loaded patterns per track that are
+  muted/unmuted and pattern-selected (documented front-panel). Programmatic pattern *loading* only
+  exists via the closed **SQUID Manager** GUI app (undocumented USB protocol, SMF import/export) —
+  an offline/between-sets path, not a live one. **Human decision:** reshape Stage 4 to the real,
+  documented MIDI control surface; do NOT keep the SysEx model and do NOT gate on a nonexistent
+  chart. B41/B42 below are re-authored accordingly. `depends_on: [B31]`.
 
-#### B41 — `write_squid_pattern(track, notes)` SysEx serialization
-- **Scope:** Serialize a 16-step pattern (JSON) to Squid SysEx per the B40 spec; `SquidController`.
-- **Acceptance:** byte-layout tests against the supplied spec. **hardware_checklist:** dump into
-  a Squid track slot, confirm playback. `depends_on: [B40]`.
+#### B41 — Squid controller over documented MIDI
+- **Scope:** A `SquidController` driving the SQUID via **documented MIDI only** — no SysEx
+  serializer. Two capability groups: (1) **transport** — Start / Stop / Continue, plus optional
+  outgoing MIDI clock sync; (2) **arrangement macros** — track **mute/unmute** and **pattern-select**
+  (implement the MIDI messages per the most likely documented mapping). This is the AI's live
+  arrangement surface over the SQUID's pre-loaded patterns. NO pattern-byte serialization.
+- **Acceptance:** `FakeMidiBackend` tests assert the emitted transport messages (Start/Stop/Continue)
+  and the mute/unmute + pattern-select messages. **hardware_checklist:** confirm on the real unit
+  whether mute/unmute and pattern-change accept *incoming* MIDI (the manual documents them as
+  front-panel operations) — if not, fall back to "pre-arrange the patterns by hand; the AI triggers
+  sections via transport." `depends_on: [B40]`.
 
-#### B42 — Pattern-oriented decision shape
-- **Scope:** Tool + prompt so the AI emits 16-step patterns (thinks in patterns, not notes);
-  Mac off the per-note timing-critical path.
-- **Acceptance:** test that a pattern action round-trips JSON → SysEx via B41. `depends_on: [B41]`.
+#### B42 — Squid arrangement decision shape
+- **Scope:** Tool(s) + system-prompt text so the AI treats the SQUID as a **delegated sequencer it
+  ARRANGES**, not one it writes notes into: select pattern N on track T, mute/unmute tracks as a
+  macro gesture. The AI no longer generates note patterns for the SQUID; it conducts pre-loaded
+  ones. Routes arrangement actions to the B41 controller.
+- **Acceptance:** test that an arrangement action (e.g. select-pattern / mute-track) routes to the
+  B41 `SquidController`. **Note:** offline SMF import via SQUID Manager (closed GUI, undocumented
+  USB protocol) is a possible *future* between-sets path and is explicitly **out of scope** for the
+  live loop. `depends_on: [B41]`.
 
 ### Phase 5 — Stage 5 (DJ performance rig)
 

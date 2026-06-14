@@ -153,10 +153,12 @@ If `list-ports` doesn't show your Force, the Mac probably hasn't seen it yet —
 - Add `set_volca_param` for performance modulation
 - The texture-palette concept: AI's tool descriptions emphasize that Volcas are for *short, characterful gestures* not main material
 
-**Stage 4 (+ Squid)** — biggest architectural shift.
-- Add SysEx pattern dump tools: `write_squid_pattern(track, notes)`
-- The agent now thinks in terms of *patterns* not *notes*. AI generates a 16-step pattern in JSON, orchestrator serializes to Squid SysEx, sends it.
-- This is where the Mac stops being on the timing-critical path for individual notes
+**Stage 4 (+ Squid)** — delegate sequencing by *arranging*, not by writing notes.
+- **Research finding:** the Toraiz SQUID has **no publicly documented SysEx pattern-write/dump format** (verified against the 177-page Operating Instructions + the v1.10 firmware addendum — zero "SysEx" / "MIDI Implementation Chart" / manufacturer-ID matches). What it exposes to an external MIDI host is **transport (Start/Stop/Continue) + timing clock + Note-record on a Rec channel**, plus front-panel **mute/unmute** and **pattern-select** per track. So Stage 4 is reshaped away from the original SysEx-serializer idea.
+- Add a `SquidController` over **documented MIDI only** — transport (Start/Stop/Continue), optional clock sync, and track **mute/unmute** + **pattern-select** macros. No `write_squid_pattern`, no SysEx serializer.
+- The agent now treats the SQUID as a **delegated sequencer it ARRANGES**: it conducts pre-loaded patterns (select pattern N on track T, mute/unmute tracks) rather than generating note patterns.
+- This is where the Mac stops being on the timing-critical path for individual notes — the Squid plays its own pre-loaded patterns with hardware-tight timing; the AI just arranges them.
+- *Caveat:* programmatic pattern *loading* only exists via the closed **SQUID Manager** GUI app (undocumented USB protocol, SMF import/export) — an offline/between-sets option, not part of the live loop.
 
 **Stage 5 (+ DJ side)** — Pro DJ Link integration.
 - Add `python-prodj-link` listener thread
@@ -186,7 +188,7 @@ Total budget for a usable v1: ~300 lines including HTML/CSS.
 
 Three places local inference earns its keep, in order of value:
 
-1. **Pattern generation** — small note-level transformer (Anticipatory Music Transformer, or a fine-tuned distilled model). Generates 16-step Volca/Squid patterns in <50ms. Saves Claude API calls for *macro* decisions, lets local model handle *micro* sequencing. Pairs perfectly with Stage 4's Squid integration.
+1. **Pattern generation** — small note-level transformer (Anticipatory Music Transformer, or a fine-tuned distilled model). Generates 16-step patterns the orchestrator can play out note-by-note (e.g. on the Volcas) in <50ms. Saves Claude API calls for *macro* decisions, lets local model handle *micro* sequencing. (Note: it does **not** pair with the Squid in the live loop — the Squid has no documented SysEx pattern-write path; generated patterns could only reach it offline via SMF import in SQUID Manager. See Stage 4.)
 2. **Audio analysis** — running BPM detection, key detection, spectral features on the DJM USB audio stream. Gives the orchestrator richer context to feed Claude ("the current track is in F minor at 124 BPM with high spectral energy in the 80-200 Hz range"). Pure inference, no generation.
 3. **Local LLM as fallback** — if the API is down or you're playing somewhere without internet, a quantized Llama or DeepSeek can run the macro-decision loop. Quality drop is real but the show goes on.
 

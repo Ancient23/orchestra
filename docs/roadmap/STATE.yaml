@@ -112,7 +112,7 @@ batches:
     depends_on: [B02]
   - id: B61
     title: "GATE(decision): web UI go/no-go"
-    status: pending
+    status: done          # human answered: build the web dashboard now — see gates: below
     gate: decision
     depends_on: [B26]
   - id: B62
@@ -263,6 +263,41 @@ gates:
         label: "Adopt agent-shape — Claude Agent SDK session per cycle. REQUIRES naming which of the four triggers drive it (1 setlist / 2 K-Board history / 3 planning ahead / 4 conductor gestures) and API-key vs Claude.ai OAuth auth."
       - id: c
         label: "Hybrid/partial — keep function-shape as the fast per-cycle driver, add ONE narrow agent-shaped capability behind a flag for a specific trigger. REQUIRES naming the single capability + trigger."
+
+  - batch: B61
+    title: "Web UI go/no-go — build the FastAPI + htmx dashboard now?"
+    raised: 2026-06-13
+    status: resolved          # human answered; no longer blocking
+    answered: 2026-06-13
+    decision: "Build web dashboard now (B62)"
+    answer: |
+      BUILD IT NOW. Ship the small FastAPI + htmx live dashboard (B62): a
+      single-file status view of the live SessionState plus a few override
+      buttons (force section/energy, mute/unmute the AI), running ALONGSIDE the
+      orchestrator loop and sharing one SessionState instance. Implemented as
+      batch B62 (depends_on [B61]). The web deps stay an OPTIONAL `web` extra and
+      the web module is import-guarded so the core CLI/loop + test suite never
+      require them; the server is exposed behind an off-by-default flag.
+    question: |
+      DECISION NEEDED — B61: Build the web UI now, or stay headless?
+
+      The PRD says "no web UI yet" — the orchestrator runs as a CLI loop today.
+      This gate asks whether to build the small FastAPI + htmx dashboard now.
+      Triggers that would justify it: a live "what is the AI thinking" view of
+      SessionState, touch overrides (force a section/energy), mute/unmute the AI,
+      setlist load.
+
+      Please answer with exactly one of:
+        (a) BUILD IT NOW — ship the FastAPI + htmx dashboard (B62): /state (SSE)
+            streaming live SessionState + /intent for user overrides + a
+            single-file htmx frontend, alongside the loop, sharing one
+            SessionState. Web deps optional + import-guarded; off by default.
+        (b) NOT YET — keep it headless (CLI only); revisit the web UI later.
+    options:
+      - id: a
+        label: "Build it now — FastAPI + htmx live dashboard (B62), web deps optional/import-guarded, off by default."
+      - id: b
+        label: "Not yet — stay headless (CLI only); revisit later."
 
 # Things the loop implemented + mock-tested in code but that only a human with the physical
 # rig can confirm. NOT blockers — handed over at the end for an in-studio session.

@@ -35,6 +35,14 @@ web = ["fastapi>=0.115.0", "uvicorn>=0.30.0", "python-multipart>=0.0.9"]
 [project.scripts]
 orchestrator = "orchestrator.main:app"
 
+[tool.pytest.ini_options]
+# The unit suite lives entirely in tests/. scripts/ui_smoke/ holds a STANDALONE
+# Playwright browser smoke test (run on demand via `uv run --with playwright …`,
+# see scripts/ui_smoke/README.md) — it is not a pytest test and pulls in deps the
+# suite does not have, so keep collection scoped to tests/ and a bare
+# `uv run pytest` stays green.
+testpaths = ["tests"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

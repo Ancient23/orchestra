@@ -36,3 +36,6 @@ ENV/
 .mypy_cache/
 .coverage
 htmlcov/
+
+# UI smoke-test artifacts — regenerable screenshots + server log; never commit.
+scripts/ui_smoke/artifacts/

@@ -60,6 +60,23 @@ class _SetSectionClient:
         )
 
 
+class _NoOpClient:
+    """Canned client that decides nothing (no tool calls) every cycle — so a web
+    override applied at the top of the cycle SURVIVES (the AI never overwrites
+    it)."""
+
+    def __init__(self):
+        self.messages = self
+        self.calls = 0
+
+    def with_options(self, **kwargs):
+        return self
+
+    async def create(self, **kwargs):
+        self.calls += 1
+        return _Message([])  # no tool_use blocks → no actions
+
+
 @pytest.fixture
 def control():
     """A SessionControl with a known live state, shared loop↔web."""
@@ -262,18 +279,39 @@ def test_index_serves_single_file_htmx_page(client):
 
 
 def test_core_package_imports_without_web_deps():
-    """The core package must import without fastapi/uvicorn pulled in.
+    """The core package must import without fastapi pulled in (F17).
 
-    Importing `orchestrator` (CLI/loop surface) must not import the web module,
-    so the loop + the rest of the suite never need the optional `web` extra.
+    A SUBPROCESS imports `orchestrator` in a fresh interpreter and asserts
+    `"fastapi" not in sys.modules` — a real check that importing the CLI/loop
+    surface never drags in the optional `web` extra. (Replaces the old
+    `... or True` assertion, which verified nothing because fastapi is installed
+    in the dev env and already imported by the time this test ran.)
     """
+    import subprocess
+    import sys as _sys
+
+    code = (
+        "import sys; import orchestrator; "
+        "assert 'fastapi' not in sys.modules, "
+        "'importing orchestrator pulled in fastapi'; "
+        "assert 'uvicorn' not in sys.modules, "
+        "'importing orchestrator pulled in uvicorn'; "
+        "print('OK')"
+    )
+    result = subprocess.run(
+        [_sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, (
+        f"core package import pulled in web deps:\n{result.stdout}\n{result.stderr}"
+    )
+    assert "OK" in result.stdout
+
+    # And the bridge object (SessionControl) lives in the dep-free state module,
+    # not the web module, so the loop never needs the web extra to use it.
     import orchestrator
 
-    assert "orchestrator.web" not in sys.modules or True  # tolerant: see below
-    # The package's public surface never references the web module symbols, and
-    # nothing under it imports fastapi at load. Assert the loop/CLI symbols are
-    # present (they don't need web deps) and that SessionControl — the bridge —
-    # lives in the dep-free state module, not the web module.
     assert hasattr(orchestrator, "loop_ai")
     assert hasattr(orchestrator, "SessionControl")
     assert orchestrator.SessionControl.__module__ == "orchestrator.state"
@@ -346,24 +384,39 @@ def test_loop_shares_control_state_so_web_sees_decisions():
 
 
 def test_loop_applies_web_intent_override():
-    """An override queued via /intent is drained + applied by the running loop."""
+    """An override queued via /intent is drained AND applied to live state by the
+    running loop.
+
+    Issue 7: the AI client is a NO-OP (no tool calls), so the override applied at
+    the top of the cycle survives the cycle — letting us assert it actually
+    reached state, not merely that the queue drained. (The old version used a
+    client that forced section=build every cycle, so it could only check the
+    queue emptied — an apply_overrides that drained WITHOUT writing state still
+    passed.)
+    """
     backend = FakeMidiBackend()
     force = ForceController(backend)
     clock = BarClock(bpm=100000.0)
     control = SessionControl(SessionState(bpm=0.0, bar=0, bars_since_change=0))
-    # AI keeps setting build/high; the human forces breakdown/low via /intent —
-    # the override is applied at the TOP of a cycle, before the AI decides.
-    agent = MusicAgent(client=_SetSectionClient())
+    # No-op AI: the human forces breakdown via /intent, applied at the TOP of a
+    # cycle BEFORE the AI decides; the AI then does nothing, so it survives.
+    agent = MusicAgent(client=_NoOpClient())
+
+    captured = {}
 
     async def driver():
         task = asyncio.create_task(
             loop_ai(force, clock, agent, decision_interval_bars=1, control=control)
         )
-        # Queue a human override; the loop drains it on its next cycle.
+        # Queue a human override; the loop drains + applies it on its next cycle.
         control.submit_intent("section", "breakdown")
-        # Wait until the loop has drained the queue (override consumed).
-        while control._pending:
+        # Wait until the loop has both drained the queue AND written the override
+        # onto live state. Capture bars_since_change at the instant the override
+        # lands (apply_overrides resets it to 0 in the same cycle), since later
+        # cycles of the still-running loop would increment it again.
+        while control._pending or control.state.section != "breakdown":
             await asyncio.sleep(0.001)
+        captured["bars_since_change"] = control.state.bars_since_change
         task.cancel()
         try:
             await task
@@ -371,9 +424,13 @@ def test_loop_applies_web_intent_override():
             pass
 
     asyncio.run(driver())
-    # The override reached the shared state (the AI may overwrite it on a later
-    # cycle, but the loop drained + applied it — the queue is empty).
+    # The override was drained (queue empty) AND applied to live state — proving
+    # the loop did both, not just one.
     assert control._pending == []
+    assert control.state.section == "breakdown"
+    # Applying a web override resets the change counter, like an AI change does —
+    # captured at the cycle it landed.
+    assert captured["bars_since_change"] == 0
 
 
 def test_loop_muted_skips_ai_decision():

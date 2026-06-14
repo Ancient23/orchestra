@@ -66,12 +66,14 @@ def test_channels_are_valid_midi_channels():
 @pytest.mark.parametrize("volca", VOLCAS)
 def test_play_note_emits_note_on_on_that_volcas_channel(volca):
     ctrl, backend = make_volca()
-    ctrl.play_note(volca, 60, 100)
+    # Note 40 is valid for EVERY Volca — including the Beats, whose drums are the
+    # 36–47 band (the controller now enforces that band for Beats; F10).
+    ctrl.play_note(volca, 40, 100)
 
     assert len(backend.sent) == 1
     msg = backend.sent[0]
     assert msg.type == "note_on"
-    assert msg.note == 60
+    assert msg.note == 40
     assert msg.velocity == 100
     assert msg.channel == VOLCA_CHANNELS[volca]
 
@@ -107,7 +109,8 @@ def test_controller_never_sends_clock_or_cc():
     """The Volca controller only triggers notes — tempo is the SQ-1's job."""
     ctrl, backend = make_volca()
     for v in VOLCAS:
-        ctrl.play_note(v, 60)
+        # Note 40 is in-band for every Volca including the Beats (36–47).
+        ctrl.play_note(v, 40)
     assert all(m.type == "note_on" for m in backend.sent)
 
 

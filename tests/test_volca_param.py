@@ -163,20 +163,12 @@ def test_params_for_distinguishes_fm_nrpn_from_cc():
 # --- Quirk 2: Volca Beats individual drums on MIDI notes 36–47 -------------
 
 
-def test_beats_note_range_is_36_to_47():
-    assert VOLCA_BEATS_NOTE_LOW == 36
-    assert VOLCA_BEATS_NOTE_HIGH == 47
-
-
-def test_every_beats_drum_note_is_in_36_to_47():
-    assert VOLCA_BEATS_NOTES, "the Beats must expose at least one drum"
-    for name, note in VOLCA_BEATS_NOTES.items():
-        assert VOLCA_BEATS_NOTE_LOW <= note <= VOLCA_BEATS_NOTE_HIGH, name
-
-
-def test_beats_drum_notes_are_distinct():
+def test_beats_drum_notes_are_distinct_and_in_band():
+    """Each named Beats drum maps to a distinct note inside the 36–47 band."""
     notes = list(VOLCA_BEATS_NOTES.values())
     assert len(set(notes)) == len(notes)
+    for name, note in VOLCA_BEATS_NOTES.items():
+        assert VOLCA_BEATS_NOTE_LOW <= note <= VOLCA_BEATS_NOTE_HIGH, name
 
 
 @pytest.mark.parametrize("drum,note", sorted(VOLCA_BEATS_NOTES.items()))
@@ -186,8 +178,42 @@ def test_playing_a_named_beats_drum_lands_on_its_note_and_channel(drum, note):
     msg = backend.sent[0]
     assert msg.type == "note_on"
     assert msg.note == note
-    assert VOLCA_BEATS_NOTE_LOW <= msg.note <= VOLCA_BEATS_NOTE_HIGH
     assert msg.channel == VOLCA_CHANNELS["beats"]
+
+
+# F10: a negative test that can actually FAIL — the old tests only asserted
+# constants and notes drawn FROM the drum map, so they reported a "range check"
+# the controller didn't implement. The controller now enforces the 36–47 Beats
+# band; an out-of-range Beats note must RAISE and send NOTHING.
+@pytest.mark.parametrize(
+    "note", [VOLCA_BEATS_NOTE_LOW - 1, VOLCA_BEATS_NOTE_HIGH + 1, 0, 127]
+)
+def test_out_of_range_beats_note_raises_and_sends_nothing(note):
+    ctrl, backend = make_volca()
+    with pytest.raises(ValueError, match="Beats note"):
+        ctrl.play_note("beats", note, 100)
+    assert backend.sent == []  # rejected before anything reached the wire
+
+
+def test_out_of_range_beats_note_does_not_crash_loop_via_executor():
+    """And through the executor the same bad note is warned-and-skipped (the live
+    set survives), not raised — proving the guard covers the new Beats range."""
+    ctrl, backend = make_volca()
+    force = ForceController(FakeMidiBackend())
+    state = _state()
+    execute_action(
+        {
+            "tool": "play_volca",
+            "input": {"volca": "beats", "note": VOLCA_BEATS_NOTE_HIGH + 1},
+        },
+        force,
+        state,
+        volca=ctrl,
+    )
+    assert backend.sent == []  # rejected, nothing on the wire
+    # The non-Beats note range is still wide open: other Volcas accept 0–127.
+    ctrl.play_note("bass", 127, 100)
+    assert backend.sent and backend.sent[-1].note == 127
 
 
 # --- Quirk 3: Volca Sample velocity caveat ---------------------------------

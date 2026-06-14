@@ -161,12 +161,16 @@ def test_successful_decision_is_cached():
 
 def test_empty_successful_cycle_does_not_erase_cache():
     """A quiet 'hold steady' (no tool calls) must not wipe a good cached
-    decision — otherwise one silent cycle erases what we'd replay on failure."""
-    agent = MusicAgent()
+    decision — otherwise one silent cycle erases what we'd replay on failure.
+
+    F20: construct via MusicAgent(client=...) and pre-seed last_decision rather
+    than assigning agent.client after construction — so the empty-decision branch
+    runs against the REAL _ensure_client()/with_options timeout wiring.
+    """
+    agent = MusicAgent(client=_CannedClient([_Block("text", text="Holding steady.")]))
     agent.last_decision = [
         {"tool": "launch_force_clip", "input": {"track": 1, "scene": 1}}
     ]
-    agent.client = _CannedClient([_Block("text", text="Holding steady.")])
     actions = asyncio.run(agent.decide(_state()))
     assert actions == []  # this cycle does nothing
     # but the cached prior decision is preserved
@@ -285,3 +289,78 @@ def test_loop_ai_replays_cached_decision_on_failure():
     # set kept playing rather than going silent.
     note_ons = [m for m in backend.sent if m.type == "note_on"]
     assert len(note_ons) >= 2  # replayed across failing cycles
+
+
+# --- A structurally-valid but OUT-OF-RANGE tool call must not crash the loop -
+
+
+def test_loop_ai_survives_out_of_range_force_clip():
+    """Issue 5: a decision returning {launch_force_clip, track:99, scene:0} is
+    well-formed JSON the model can emit (the tool schema's min/max is advisory),
+    but force.launch_clip raises ValueError on track 99. Before the executor /
+    loop guard this propagated out of loop_ai and killed the set on cycle one.
+    The loop must instead warn-and-skip and KEEP ADVANCING — no exception escapes
+    to asyncio.run.
+
+    (Would have failed before the COMMIT 2 guard: the Force branch called
+    force.launch_clip unguarded inside an unguarded action loop.)
+    """
+    backend = FakeMidiBackend()
+    force = ForceController(backend)
+    clock = BarClock(bpm=100000.0)  # tiny sync sleeps
+
+    # Every decision is the same out-of-range Force launch — structurally valid
+    # shape, out-of-range value. If the loop didn't guard it, the first cycle
+    # would raise and the bar would never advance past it.
+    class _OutOfRangeMessages:
+        def __init__(self):
+            self.calls = 0
+
+        async def create(self, **kwargs):
+            self.calls += 1
+            return _Message(
+                [
+                    _Block(
+                        "tool_use",
+                        name="launch_force_clip",
+                        input={"track": 99, "scene": 0},
+                    )
+                ]
+            )
+
+    class _OutOfRangeClient:
+        def __init__(self):
+            self.messages = _OutOfRangeMessages()
+
+        def with_options(self, **kwargs):
+            return self
+
+    agent = MusicAgent(client=_OutOfRangeClient())
+
+    escaped: list[BaseException] = []
+
+    async def driver():
+        task = asyncio.create_task(
+            loop_ai(force, clock, agent, decision_interval_bars=1)
+        )
+        # Let the loop run several cycles; if a bad action escaped, awaiting the
+        # task (or the task itself) would surface the exception.
+        while agent.client.messages.calls < 4:
+            await asyncio.sleep(0.001)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:  # noqa: BLE001 - the thing we're proving can't happen
+            escaped.append(e)
+
+    asyncio.run(driver())
+
+    # The loop kept advancing across multiple cycles (the AI was asked again and
+    # again) and NO controller exception escaped it.
+    assert agent.client.messages.calls >= 4
+    assert escaped == []
+    # The out-of-range clip never went to the wire (rejected before send) and was
+    # never recorded as active — but the set survived.
+    assert backend.sent == []

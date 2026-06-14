@@ -72,6 +72,17 @@ class VolcaController:
         channel = self._channel(volca)
         if not 0 <= note <= 127:
             raise ValueError(f"Volca note {note} out of range 0-127")
+        # The Volca Beats triggers its individual drums ONLY on notes 36–47
+        # (wiring guide §Stage 3 quirk 2); a note outside that band wouldn't hit a
+        # drum. Enforce it for the Beats specifically (other Volcas accept the
+        # full 0–127 note range) so a bad note is rejected, not sent into silence.
+        if volca == "beats" and not (
+            VOLCA_BEATS_NOTE_LOW <= note <= VOLCA_BEATS_NOTE_HIGH
+        ):
+            raise ValueError(
+                f"Volca Beats note {note} out of range "
+                f"{VOLCA_BEATS_NOTE_LOW}-{VOLCA_BEATS_NOTE_HIGH} (its drum notes)"
+            )
         if not 0 <= velocity <= 127:
             raise ValueError(f"Volca velocity {velocity} out of range 0-127")
         self.backend.send(

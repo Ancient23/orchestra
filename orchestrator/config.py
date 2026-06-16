@@ -440,6 +440,17 @@ DEFAULT_VOICE_ASSIGNMENTS = {
 SECTIONS = ("intro", "verse", "build", "drop", "breakdown", "outro")
 ENERGIES = ("low", "medium", "high")
 
+# --- Web dashboard skins (B62) ---------------------------------------------
+# The dashboard ships TWO interchangeable, self-contained skins (each its own
+# full HTML page so their CSS/JS can't collide): the live "Performance HUD"
+# (default) and the "Studio Console". The skin is chosen per-request via the
+# `?skin=` query param, with ORCH_SKIN (validated below) as the configured
+# default. The actual HTML strings live in the optional `orchestrator.web_skins`
+# module; these are the dependency-free names so `Config` can validate ORCH_SKIN
+# without importing the web extra. Keep in sync with web_skins.SKINS keys.
+SKINS = ("hud", "console")
+DEFAULT_SKIN = "hud"
+
 
 @dataclass
 class Config:
@@ -474,6 +485,7 @@ class Config:
     kboard_port_hint: str = KBOARD_PORT_HINT
     kboard_mode: str = KBOARD_MODE
     performance_target: str = PERFORMANCE_TARGET
+    skin: str = DEFAULT_SKIN
 
     def __post_init__(self) -> None:
         if self.clock not in CLOCK_KINDS:
@@ -484,6 +496,11 @@ class Config:
             raise ValueError(
                 f"Unknown kboard_mode '{self.kboard_mode}'. Known: {list(KBOARD_MODES)}"
             )
+        # The web dashboard's default skin (ORCH_SKIN) must name a real skin, like
+        # the other enums above. A bad value here would otherwise silently fall
+        # back to the HUD at serve time and hide a config typo; fail fast instead.
+        if self.skin not in SKINS:
+            raise ValueError(f"Unknown skin '{self.skin}'. Known: {list(SKINS)}")
         if self.performance_target not in PERFORMANCE_TARGETS:
             raise ValueError(
                 f"Unknown performance_target '{self.performance_target}'. "
@@ -575,4 +592,5 @@ class Config:
             performance_target=env.get(
                 "ORCH_PERFORMANCE_TARGET", defaults.performance_target
             ),
+            skin=env.get("ORCH_SKIN", defaults.skin),
         )

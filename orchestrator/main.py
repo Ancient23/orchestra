@@ -247,7 +247,7 @@ def cmd_ai(
         threading.Thread(
             target=serve,
             args=(control,),
-            kwargs={"port": web_port},
+            kwargs={"port": web_port, "default_skin": config.skin},
             daemon=True,
         ).start()
         print(f"Web dashboard: http://127.0.0.1:{web_port}/")

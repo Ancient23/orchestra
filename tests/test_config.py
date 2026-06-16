@@ -119,6 +119,28 @@ def test_config_accepts_valid_boundary_channels():
     assert cfg.pro3_channel == 0 and cfg.pro2_channel == 15
 
 
+# --- B62: web dashboard skin (ORCH_SKIN) ------------------------------------
+
+
+def test_config_skin_default_is_hud():
+    """The default dashboard skin is the Performance HUD."""
+    assert Config().skin == "hud"
+    assert Config.from_env(env={}).skin == "hud"
+
+
+def test_config_skin_from_env_override():
+    config = Config.from_env(env={"ORCH_SKIN": "console"})
+    assert config.skin == "console"
+
+
+def test_config_rejects_unknown_skin():
+    """An unknown ORCH_SKIN fails fast, like the other config enums."""
+    with pytest.raises(ValueError, match="skin"):
+        Config(skin="winamp")
+    with pytest.raises(ValueError, match="skin"):
+        Config.from_env(env={"ORCH_SKIN": "winamp"})
+
+
 class _RecordingClient:
     """Stand-in for AsyncAnthropic that records the request and returns a
     canned empty response. No network call, no API key needed."""

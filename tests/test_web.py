@@ -280,23 +280,99 @@ def test_intent_vocabulary_matches_config(control):
     assert set(INTENT_KINDS) == {"section", "energy", "mute", "unmute"}
 
 
-# --- the htmx frontend ------------------------------------------------------
+# --- the htmx frontend (per skin) -------------------------------------------
+# The dashboard ships TWO interchangeable, self-contained skins (B62): the
+# default "Performance HUD" and the "Studio Console". Each skin is a full page
+# with its own CSS/JS, and EACH must independently satisfy the live contract
+# (htmx + SSE + /intent override buttons + the live-data ids the smoke test
+# reads). The checks below run for BOTH skins so neither can silently drift.
+
+# The ids/attrs both skins must carry as live-data carriers (smoke-test contract).
+_REQUIRED_IDS = (
+    "bar",
+    "bpm",
+    "section",
+    "energy",
+    "bsc",
+    "raw",
+    "mute-btn",
+    "muted-banner",
+)
 
 
-def test_index_serves_single_file_htmx_page(client):
-    """`/` returns one self-contained HTML page (htmx + buttons + SSE wiring)."""
-    r = client.get("/")
-    assert r.status_code == 200
-    assert "text/html" in r.headers["content-type"]
-    html = r.text
+def _assert_valid_dashboard_page(html: str) -> None:
+    """Every skin page must satisfy the same live contract."""
     assert "htmx.org" in html  # htmx is loaded
     assert 'new EventSource("/state")' in html  # subscribes to the SSE stream
     assert 'hx-post="/intent"' in html  # override buttons post to /intent
-    # Every section + energy has a button (vocabulary surfaced to the human).
+    # Section/energy override buttons carry the hx-vals the /intent endpoint
+    # understands, generated from the config vocabulary (single source of truth).
     for s in SECTIONS:
-        assert f'"value":"{s}"' in html
+        assert f'"kind":"section","value":"{s}"' in html
     for e in ENERGIES:
-        assert f'"value":"{e}"' in html
+        assert f'"kind":"energy","value":"{e}"' in html
+    # The mute/unmute button posts kind mute/unmute.
+    assert 'id="mute-btn"' in html
+    assert 'hx-post="/intent"' in html
+    assert '"mute"' in html and '"unmute"' in html
+    # The live-data ids the SSE render + smoke test drive.
+    for live_id in _REQUIRED_IDS:
+        assert f'id="{live_id}"' in html, f"missing live-data id #{live_id}"
+    # Mute carriers: body dataset + banner-on + button-muted toggles.
+    assert "document.body.dataset.muted" in html
+    assert 'classList.toggle("on"' in html  # #muted-banner gains 'on' when muted
+    assert 'classList.toggle("muted"' in html  # #mute-btn gains 'muted' when muted
+
+
+@pytest.mark.parametrize("skin", ["hud", "console"])
+def test_index_serves_single_file_htmx_page(client, skin):
+    """`/?skin=<skin>` returns one self-contained HTML page satisfying the live
+    contract — parametrized over BOTH skins (each is independently valid)."""
+    r = client.get(f"/?skin={skin}")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    _assert_valid_dashboard_page(r.text)
+
+
+def test_index_default_is_hud_skin(client):
+    """`/` with no `?skin=` serves the default (hud) skin and is a valid page."""
+    r = client.get("/")
+    assert r.status_code == 200
+    html = r.text
+    _assert_valid_dashboard_page(html)
+    # The default is the HUD, not the Console.
+    assert "STUDIO CONSOLE MK" not in html
+
+
+def test_index_unknown_skin_falls_back_to_default(client):
+    """An unknown `?skin=` never errors — it falls back to the default skin."""
+    r = client.get("/?skin=does-not-exist")
+    assert r.status_code == 200
+    html = r.text
+    _assert_valid_dashboard_page(html)
+    # Fell back to the HUD default, not the Console.
+    assert "STUDIO CONSOLE MK" not in html
+
+
+def test_index_configured_default_skin_is_served(control):
+    """`create_app(..., default_skin="console")` serves Console when no `?skin=`
+    is given, but `?skin=hud` still overrides it per request."""
+    from fastapi.testclient import TestClient
+
+    from orchestrator.web import create_app
+
+    c = TestClient(create_app(control, default_skin="console"))
+    assert "STUDIO CONSOLE MK" in c.get("/").text  # configured default applies
+    assert "STUDIO CONSOLE MK" not in c.get("/?skin=hud").text  # query overrides
+
+
+def test_skins_registry_keys_match_config():
+    """The web_skins registry keys are exactly config.SKINS (one vocabulary)."""
+    from orchestrator.config import SKINS as CONFIG_SKINS
+    from orchestrator.web_skins import DEFAULT_SKIN, SKINS
+
+    assert set(SKINS) == set(CONFIG_SKINS)
+    assert DEFAULT_SKIN in SKINS
 
 
 # --- dependency hygiene: optional + import-guarded -------------------------

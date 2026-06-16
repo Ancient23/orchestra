@@ -1,0 +1,1012 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ORCHESTRA — Studio Console</title>
+<style>
+/* ============================================================
+   ORCHESTRA · STUDIO CONSOLE
+   Hardware mixing-desk faceplate for an AI music orchestrator.
+   All visuals are driven by render(state); see bottom of file.
+   ============================================================ */
+
+:root{
+  /* panel metals */
+  --panel-0:#1a1614;        /* deepest recess */
+  --panel-1:#221d1a;        /* main faceplate */
+  --panel-2:#2b2521;        /* raised module */
+  --panel-3:#352e29;        /* bevel highlight base */
+  --panel-edge:#0d0b0a;
+  --hairline:#3d3531;
+  --hairline-soft:#46403a;
+
+  /* ink */
+  --ink:#f3ece2;
+  --ink-dim:#b6a899;
+  --ink-faint:#7c7066;
+  --ink-ghost:#564d46;
+
+  /* signal colours (warm analog) */
+  --amber:#f5a623;
+  --amber-deep:#c9791a;
+  --gold:#ffcf6b;
+  --green:#5fd07a;
+  --green-deep:#2f9b54;
+  --cyan:#46d6e0;
+  --red:#ff5a4d;
+  --red-deep:#c13a30;
+  --magenta:#e35fb0;
+  --blue:#5a8cff;
+
+  /* voice accent colours */
+  --v-melody:#f5a623;
+  --v-bass:#5a8cff;
+  --v-chord:#e35fb0;
+  --v-pad:#46d6e0;
+
+  --rad:10px;
+  --rad-sm:6px;
+  font-synthesis:none;
+}
+
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0;
+  font-family:"Helvetica Neue",Inter,Arial,system-ui,sans-serif;
+  color:var(--ink);
+  background:
+    radial-gradient(1200px 700px at 18% -10%, #2a2320 0%, transparent 60%),
+    radial-gradient(1000px 800px at 110% 120%, #251f1c 0%, transparent 55%),
+    #15110f;
+  -webkit-font-smoothing:antialiased;
+  letter-spacing:.2px;
+  overflow-x:hidden;
+}
+
+/* faint brushed-metal texture overlay across the whole faceplate */
+body::before{
+  content:"";
+  position:fixed; inset:0; pointer-events:none; z-index:0;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.012) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, rgba(0,0,0,.05) 0 1px, transparent 1px 4px);
+  mix-blend-mode:overlay;
+  opacity:.5;
+}
+
+.mono{font-family:"SF Mono",ui-monospace,"Roboto Mono",Menlo,Consolas,monospace;}
+
+/* screws / fixtures on the faceplate corners */
+.screw{
+  width:14px;height:14px;border-radius:50%;
+  background:
+    radial-gradient(circle at 35% 30%, #4a423c 0%, #211c19 60%, #100d0b 100%);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.18), 0 1px 2px rgba(0,0,0,.6);
+  position:relative;
+}
+.screw::after{
+  content:""; position:absolute; inset:0; margin:auto;
+  width:9px;height:1.6px;background:rgba(0,0,0,.55);
+  border-radius:2px; transform:rotate(40deg);
+  box-shadow:0 0 0 .5px rgba(255,255,255,.05);
+}
+
+/* ---------- shell ---------- */
+.console{
+  position:relative; z-index:1;
+  max-width:1416px; margin:0 auto; padding:18px 22px 26px;
+}
+
+/* shared module surface */
+.module{
+  position:relative;
+  background:
+    linear-gradient(180deg, var(--panel-3) 0%, var(--panel-2) 4%, var(--panel-1) 16%, var(--panel-1) 100%);
+  border-radius:var(--rad);
+  border:1px solid var(--panel-edge);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.06),
+    inset 0 -2px 6px rgba(0,0,0,.5),
+    0 2px 0 rgba(0,0,0,.4),
+    0 10px 28px rgba(0,0,0,.45);
+}
+.module-label{
+  font-size:9.5px; font-weight:700; letter-spacing:2.4px;
+  color:var(--ink-faint); text-transform:uppercase;
+}
+
+/* ============ TOP BRIDGE / MASTER BAR ============ */
+.bridge{
+  display:grid;
+  grid-template-columns: 300px 1fr 360px;
+  gap:14px; align-items:stretch; margin-bottom:14px;
+}
+.brand{
+  padding:14px 18px; display:flex; flex-direction:column; justify-content:center;
+}
+.brand-row{display:flex; align-items:center; gap:12px;}
+.logo-dot{
+  width:34px;height:34px;border-radius:8px; flex:none;
+  background:
+    radial-gradient(circle at 50% 40%, var(--amber) 0%, var(--amber-deep) 55%, #5a2f0c 100%);
+  box-shadow:0 0 18px rgba(245,166,35,.55), inset 0 1px 1px rgba(255,255,255,.5);
+  position:relative;
+}
+.logo-dot::after{
+  content:""; position:absolute; inset:0; margin:auto; width:12px;height:12px;border-radius:50%;
+  background:#1a1310; box-shadow:inset 0 0 4px rgba(0,0,0,.8);
+}
+.brand h1{
+  font-size:18px; letter-spacing:5px; margin:0; font-weight:800; color:var(--ink);
+}
+.brand .sub{font-size:9px; letter-spacing:3px; color:var(--ink-faint); margin-top:3px;}
+
+/* master transport readouts in the centre of the bridge */
+.transport{
+  display:flex; align-items:stretch; gap:0; padding:10px 6px;
+  justify-content:space-around;
+}
+.readout{
+  flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:4px; padding:4px 8px; position:relative;
+}
+.readout + .readout::before{
+  content:""; position:absolute; left:0; top:14%; height:72%; width:1px;
+  background:linear-gradient(var(--panel-edge),var(--hairline),var(--panel-edge));
+}
+.readout .rl{font-size:8.5px; letter-spacing:2px; color:var(--ink-faint); text-transform:uppercase;}
+.lcd{
+  font-family:"SF Mono",ui-monospace,monospace;
+  font-weight:700; line-height:1;
+  color:var(--amber);
+  text-shadow:0 0 12px rgba(245,166,35,.55), 0 0 2px rgba(245,166,35,.9);
+}
+.lcd.big{font-size:34px;}
+.lcd.med{font-size:22px;}
+.lcd.sm{font-size:15px;}
+.lcd.green{color:var(--green); text-shadow:0 0 12px rgba(95,208,122,.5);}
+.lcd.cyan{color:var(--cyan); text-shadow:0 0 12px rgba(70,214,224,.5);}
+
+/* section rotary + energy meter on the right of the bridge */
+.master-right{
+  display:grid; grid-template-columns: 132px 1fr; gap:12px; padding:10px 14px; align-items:center;
+}
+.rotary{
+  --val:0; /* 0..1 */
+  width:104px;height:104px;border-radius:50%; position:relative; margin:0 auto;
+  background:
+    radial-gradient(circle at 50% 38%, #3a322c 0%, #221d1a 62%, #14100e 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(255,255,255,.10),
+    inset 0 -3px 8px rgba(0,0,0,.7),
+    0 3px 6px rgba(0,0,0,.5);
+}
+.rotary .cap{
+  position:absolute; inset:18px; border-radius:50%;
+  background:
+    radial-gradient(circle at 42% 32%, #4c433c 0%, #2a2420 55%, #1a1512 100%);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.22), inset 0 -2px 5px rgba(0,0,0,.6);
+}
+.rotary .pointer{
+  position:absolute; left:50%; top:50%; width:3px; height:34px;
+  background:linear-gradient(var(--gold),var(--amber-deep));
+  border-radius:3px; transform-origin:50% 100%;
+  /* sweep -135deg..+135deg */
+  transform:translate(-50%,-100%) rotate(calc(-135deg + var(--val) * 270deg));
+  box-shadow:0 0 8px rgba(245,166,35,.8);
+}
+.rotary .ticks{position:absolute; inset:0;}
+.rotary .ticks i{
+  position:absolute; left:50%; top:50%; width:2px; height:5px; background:var(--ink-ghost);
+  transform-origin:50% 52px; border-radius:1px;
+}
+.section-name{
+  font-size:13px; font-weight:800; letter-spacing:2.5px; text-transform:uppercase;
+  text-align:center; margin-top:8px; color:var(--gold);
+}
+.energy-stack{display:flex; flex-direction:column; gap:7px;}
+.energy-stack .module-label{margin-bottom:1px;}
+.seg{display:flex; gap:5px;}
+.seg .pip{
+  flex:1; height:13px; border-radius:3px;
+  background:linear-gradient(#1c1714,#100c0a);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.8), inset 0 -1px 0 rgba(255,255,255,.03);
+  border:1px solid #0c0908;
+}
+.seg .pip.on.low{background:linear-gradient(var(--green),var(--green-deep)); box-shadow:0 0 10px rgba(95,208,122,.7), inset 0 1px 1px rgba(255,255,255,.4);}
+.seg .pip.on.medium{background:linear-gradient(var(--amber),var(--amber-deep)); box-shadow:0 0 10px rgba(245,166,35,.7), inset 0 1px 1px rgba(255,255,255,.4);}
+.seg .pip.on.high{background:linear-gradient(var(--red),var(--red-deep)); box-shadow:0 0 11px rgba(255,90,77,.8), inset 0 1px 1px rgba(255,255,255,.4);}
+.energy-label{font-size:11px; letter-spacing:2px; font-weight:700; text-transform:uppercase;}
+
+/* MUTE / LIVE master tally */
+.tally{
+  display:flex; align-items:center; gap:8px; margin-top:2px;
+}
+.tally .lamp{
+  width:11px;height:11px;border-radius:50%;
+  background:#1c1714; box-shadow:inset 0 1px 2px rgba(0,0,0,.8);
+}
+.tally.live .lamp{background:var(--green); box-shadow:0 0 12px var(--green);}
+.tally.muted .lamp{background:var(--red); box-shadow:0 0 12px var(--red); animation:blink 1s steps(2,end) infinite;}
+@keyframes blink{50%{opacity:.25;}}
+.tally .t{font-size:10px; letter-spacing:2.5px; font-weight:800;}
+
+/* ============ MAIN GRID LAYOUT ============ */
+.main{
+  display:grid;
+  grid-template-columns: 1fr 372px;
+  gap:14px; align-items:start;
+}
+.col-left{display:flex; flex-direction:column; gap:14px;}
+.col-right{display:flex; flex-direction:column; gap:14px;}
+
+/* ---- module header (label + screw) ---- */
+.mod-head{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:9px 14px 7px; border-bottom:1px solid var(--panel-edge);
+  box-shadow:0 1px 0 rgba(255,255,255,.04);
+}
+.mod-head .hint{font-size:9px; color:var(--ink-ghost); letter-spacing:1.5px;}
+
+/* ============ CHANNEL STRIPS (voices) ============ */
+.strips{
+  display:grid; grid-template-columns:repeat(4,1fr); gap:12px; padding:14px;
+}
+.strip{
+  --accent:var(--amber);
+  background:linear-gradient(180deg,#241f1b,#1b1714);
+  border-radius:var(--rad-sm);
+  border:1px solid #0e0b0a;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05), inset 0 -2px 6px rgba(0,0,0,.55);
+  padding:12px 12px 14px; display:flex; flex-direction:column; gap:10px;
+  position:relative; overflow:hidden;
+}
+.strip::before{ /* top accent bar */
+  content:""; position:absolute; top:0; left:0; right:0; height:3px;
+  background:var(--accent); box-shadow:0 0 12px var(--accent); opacity:.9;
+}
+.strip-head{display:flex; align-items:center; justify-content:space-between;}
+.strip-role{
+  font-size:11px; font-weight:800; letter-spacing:2px; text-transform:uppercase;
+  color:var(--accent);
+}
+.strip-num{font-size:9px; color:var(--ink-ghost); letter-spacing:1px;}
+.strip-device{
+  font-family:"SF Mono",ui-monospace,monospace; font-size:13px; font-weight:700;
+  color:var(--ink); text-transform:uppercase; letter-spacing:1px;
+  padding:5px 8px; border-radius:5px;
+  background:linear-gradient(#15110f,#0c0908);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.7);
+  border:1px solid #000; text-align:center;
+}
+.strip-now{
+  font-family:"SF Mono",ui-monospace,monospace; font-size:10.5px;
+  color:var(--ink-dim); min-height:15px; text-align:center; letter-spacing:.4px;
+}
+.strip-now b{color:var(--accent);}
+
+/* fader + LED ladder */
+.strip-body{display:flex; gap:12px; align-items:stretch; height:118px;}
+.ladder{
+  display:flex; flex-direction:column-reverse; gap:3px; flex:none; width:14px;
+  justify-content:flex-start;
+}
+.ladder i{
+  height:8px; border-radius:2px; background:#140f0d;
+  box-shadow:inset 0 1px 1px rgba(0,0,0,.7); border:1px solid #0a0706;
+}
+.ladder i.on{background:var(--green); box-shadow:0 0 7px var(--green);}
+.ladder i.on.warn{background:var(--amber); box-shadow:0 0 7px var(--amber);}
+.ladder i.on.peak{background:var(--red); box-shadow:0 0 8px var(--red);}
+.fader-track{
+  flex:1; position:relative; border-radius:5px; margin:0 auto; width:30px;
+  background:
+    linear-gradient(90deg,#0a0706 0%,#1d1815 12%,#1d1815 88%,#0a0706 100%);
+  box-shadow:inset 0 0 4px rgba(0,0,0,.9);
+}
+.fader-track::before{ /* centre slot */
+  content:""; position:absolute; left:50%; top:6px; bottom:6px; width:3px;
+  transform:translateX(-50%);
+  background:linear-gradient(#000,#060403);
+  box-shadow:inset 0 0 2px rgba(0,0,0,.9);
+  border-radius:2px;
+}
+.fader-cap{
+  --pos:.5; /* 0 bottom .. 1 top */
+  position:absolute; left:50%; transform:translate(-50%,50%);
+  bottom:calc(6px + var(--pos) * (100% - 40px));
+  width:30px; height:22px; border-radius:4px;
+  background:linear-gradient(180deg,#4a423c 0%,#332c27 48%,#1c1815 52%,#2a2420 100%);
+  box-shadow:0 2px 4px rgba(0,0,0,.7), inset 0 1px 1px rgba(255,255,255,.25);
+  border:1px solid #0c0908;
+}
+.fader-cap::after{
+  content:""; position:absolute; left:4px; right:4px; top:50%; height:2px;
+  transform:translateY(-50%);
+  background:var(--accent); box-shadow:0 0 6px var(--accent); border-radius:2px;
+}
+.strip-foot{display:flex; align-items:center; justify-content:space-between; gap:8px;}
+.mini-led{
+  width:9px;height:9px;border-radius:50%; flex:none;
+  background:#140f0d; box-shadow:inset 0 1px 1px rgba(0,0,0,.8);
+}
+.mini-led.on{background:var(--accent); box-shadow:0 0 9px var(--accent);}
+.strip-stat{font-size:8.5px; letter-spacing:1.6px; color:var(--ink-faint); text-transform:uppercase;}
+
+/* ============ FORCE STEP-SEQUENCER GRID ============ */
+.force-wrap{padding:12px 14px 16px;}
+.force-grid{
+  display:grid;
+  grid-template-columns: 64px repeat(8, 1fr);
+  gap:6px;
+}
+.fg-corner{font-size:8px; color:var(--ink-ghost); letter-spacing:1px; display:flex; align-items:flex-end; padding-bottom:4px;}
+.fg-colhead{
+  font-size:9px; color:var(--ink-faint); text-align:center; font-weight:700;
+  letter-spacing:1px; padding-bottom:3px;
+}
+.fg-colhead .role{display:block; font-size:7px; color:var(--ink-ghost); letter-spacing:.5px; margin-top:1px;}
+.fg-rowhead{
+  display:flex; flex-direction:column; justify-content:center;
+  font-size:8.5px; color:var(--ink-faint); letter-spacing:.6px; text-align:right; padding-right:8px;
+}
+.fg-rowhead b{color:var(--ink-dim); font-size:10px;}
+.cell{
+  aspect-ratio:1/1; border-radius:5px; position:relative;
+  background:linear-gradient(180deg,#1a1512,#0f0b09);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.7), inset 0 -1px 0 rgba(255,255,255,.025);
+  border:1px solid #0a0706;
+}
+/* faint role tint per column group so the grid reads as zones */
+.cell.zone-rhythm{background:linear-gradient(180deg,#1b1411,#100b09);}
+.cell.zone-bass{background:linear-gradient(180deg,#141622,#0c0d12);}
+.cell.zone-chord{background:linear-gradient(180deg,#1d1219,#110a0e);}
+.cell.lit{
+  border-color:rgba(255,255,255,.25);
+}
+.cell.lit::after{
+  content:""; position:absolute; inset:3px; border-radius:3px;
+}
+.cell.lit.rhythm::after{background:radial-gradient(circle at 50% 40%,#ffe1a6,var(--amber) 60%,var(--amber-deep)); box-shadow:0 0 14px var(--amber);}
+.cell.lit.bass::after{background:radial-gradient(circle at 50% 40%,#c7d8ff,var(--blue) 60%,#2d52c4); box-shadow:0 0 14px var(--blue);}
+.cell.lit.chord::after{background:radial-gradient(circle at 50% 40%,#ffc8ea,var(--magenta) 60%,#a23b78); box-shadow:0 0 14px var(--magenta);}
+.cell.mpc::after{
+  /* MPC overlay: ringed cell */
+  background:radial-gradient(circle at 50% 40%,#bff5ff,var(--cyan) 62%,#1d8e98) !important;
+  box-shadow:0 0 14px var(--cyan) !important;
+}
+.cell .pulse{
+  position:absolute; inset:-2px; border-radius:6px; pointer-events:none;
+  border:1.5px solid rgba(255,255,255,.5); opacity:0;
+}
+.cell.lit .pulse{animation:cellpulse 1.6s ease-out infinite;}
+@keyframes cellpulse{0%{opacity:.5; transform:scale(.85);}100%{opacity:0; transform:scale(1.15);}}
+.force-legend{
+  display:flex; gap:18px; margin-top:14px; flex-wrap:wrap; align-items:center;
+  font-size:9px; color:var(--ink-faint); letter-spacing:1px;
+}
+.lg{display:flex; align-items:center; gap:6px;}
+.lg .sw{width:11px;height:11px;border-radius:3px;}
+.lg .sw.rhythm{background:var(--amber); box-shadow:0 0 8px var(--amber);}
+.lg .sw.bass{background:var(--blue); box-shadow:0 0 8px var(--blue);}
+.lg .sw.chord{background:var(--magenta); box-shadow:0 0 8px var(--magenta);}
+.lg .sw.mpc{background:var(--cyan); box-shadow:0 0 8px var(--cyan);}
+
+/* ============ K-BOARD CUE ============ */
+.kboard{padding:13px 16px 15px;}
+.kb-screen{
+  margin-top:9px; border-radius:7px; padding:13px 15px; min-height:58px;
+  display:flex; align-items:center; gap:13px;
+  background:
+    radial-gradient(120% 120% at 0% 0%, rgba(70,214,224,.08), transparent 60%),
+    linear-gradient(180deg,#0d1314,#080c0d);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.8), inset 0 0 22px rgba(70,214,224,.05);
+  border:1px solid #06090a;
+  position:relative; overflow:hidden;
+}
+.kb-screen::before{ /* scanlines */
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:repeating-linear-gradient(0deg, rgba(70,214,224,.05) 0 1px, transparent 1px 3px);
+  opacity:.5;
+}
+.kb-icon{
+  width:40px;height:40px;border-radius:8px; flex:none; position:relative;
+  background:linear-gradient(180deg,#142022,#0a1112);
+  box-shadow:inset 0 1px 1px rgba(70,214,224,.2);
+  display:flex; align-items:center; justify-content:center;
+}
+.kb-keys{display:flex; gap:1.5px; height:20px;}
+.kb-keys i{width:3px; background:#27464a; border-radius:0 0 1px 1px;}
+.kb-keys i.act{background:var(--cyan); box-shadow:0 0 7px var(--cyan);}
+.kb-text{font-family:"SF Mono",ui-monospace,monospace; font-size:14px; color:var(--cyan); letter-spacing:.4px; text-shadow:0 0 9px rgba(70,214,224,.5);}
+.kb-text.idle{color:var(--ink-ghost); text-shadow:none; font-style:italic;}
+.kb-tag{position:absolute; top:9px; right:14px; font-size:8px; letter-spacing:2px; color:var(--ink-ghost);}
+
+/* ============ ACTION LOG (paper tape) ============ */
+.log{padding:0;}
+.log-tape{padding:8px 10px 12px; display:flex; flex-direction:column; gap:5px; max-height:230px; overflow:auto;}
+.log-line{
+  display:flex; align-items:center; gap:10px;
+  font-family:"SF Mono",ui-monospace,monospace; font-size:11px;
+  padding:7px 11px; border-radius:6px;
+  background:linear-gradient(90deg,#1d1814,#191410);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+  border-left:3px solid var(--ink-ghost);
+  color:var(--ink-dim);
+}
+.log-line.fresh{border-left-color:var(--amber); color:var(--ink); background:linear-gradient(90deg,#241c12,#1d1610);}
+.log-line .lt{font-size:8px; color:var(--ink-ghost); flex:none; width:24px; text-align:right;}
+.log-line .verb{color:var(--gold); font-weight:700;}
+.log-line.fresh .verb{color:var(--amber);}
+
+/* ============ DJ / RIG STATUS ============ */
+.rig{padding:13px 15px 15px;}
+.rig-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:9px;}
+.deck{
+  padding:10px 12px; border-radius:7px;
+  background:linear-gradient(180deg,#1d1814,#130f0c);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.6);
+  border:1px solid #0a0706;
+}
+.deck .dl{font-size:8.5px; letter-spacing:2px; color:var(--ink-faint); display:flex; justify-content:space-between;}
+.deck .dv{font-family:"SF Mono",ui-monospace,monospace; font-size:15px; margin-top:4px; color:var(--ink-dim);}
+.deck .dv.live{color:var(--cyan); text-shadow:0 0 9px rgba(70,214,224,.5);}
+.xf-wrap{grid-column:span 2; margin-top:4px;}
+.xf-label{font-size:8.5px; letter-spacing:2px; color:var(--ink-faint); display:flex; justify-content:space-between; margin-bottom:6px;}
+.xf{
+  position:relative; height:18px; border-radius:9px;
+  background:linear-gradient(90deg,#5a8cff22,#0c0908 18%,#0c0908 82%,#46d6e022);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.8); border:1px solid #000;
+}
+.xf .knob{
+  --p:.5;
+  position:absolute; top:50%; left:calc(var(--p) * 100%);
+  transform:translate(-50%,-50%);
+  width:16px;height:26px;border-radius:4px;
+  background:linear-gradient(180deg,#4a423c,#221d1a);
+  box-shadow:0 2px 4px rgba(0,0,0,.7), inset 0 1px 1px rgba(255,255,255,.25);
+  border:1px solid #0a0706;
+}
+.squid-row{
+  grid-column:span 2; display:flex; align-items:center; justify-content:space-between;
+  margin-top:2px; padding:8px 12px; border-radius:7px;
+  background:linear-gradient(180deg,#1d1814,#130f0c);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.6); border:1px solid #0a0706;
+}
+.squid-row .sl{font-size:8.5px; letter-spacing:2px; color:var(--ink-faint);}
+.squid-tracks{display:flex; gap:4px;}
+.squid-tracks i{
+  width:14px;height:14px;border-radius:3px; background:linear-gradient(#2a3a2e,#16241a);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.1); border:1px solid #0a0706;
+}
+.squid-tracks i.muted{background:linear-gradient(#3a2222,#1d1010); box-shadow:inset 0 1px 1px rgba(255,90,77,.3);}
+
+/* ============ RAW STATE PANEL ============ */
+.raw{padding:0;}
+.raw-head{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:9px 14px 7px; border-bottom:1px solid var(--panel-edge);
+  box-shadow:0 1px 0 rgba(255,255,255,.04);
+}
+.toggle{
+  display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none;
+}
+.toggle .sw{
+  width:34px;height:18px;border-radius:10px; position:relative;
+  background:#15110f; box-shadow:inset 0 1px 2px rgba(0,0,0,.8); border:1px solid #000;
+  transition:background .15s;
+}
+.toggle .sw::after{
+  content:""; position:absolute; top:2px; left:2px; width:13px;height:12px; border-radius:7px;
+  background:linear-gradient(#4a423c,#221d1a); box-shadow:0 1px 2px rgba(0,0,0,.6);
+  transition:left .15s;
+}
+.toggle.on .sw{background:linear-gradient(90deg,var(--amber-deep),var(--amber));}
+.toggle.on .sw::after{left:19px;}
+.toggle .tl{font-size:9px; letter-spacing:2px; color:var(--ink-faint); text-transform:uppercase;}
+.raw-body{
+  padding:12px 14px 14px; max-height:360px; overflow:auto;
+}
+pre#raw-json{
+  margin:0; font-family:"SF Mono",ui-monospace,monospace; font-size:11px; line-height:1.55;
+  color:var(--ink-dim); white-space:pre; tab-size:2;
+}
+.raw-body.hidden{display:none;}
+.jk{color:var(--cyan);}     /* json key */
+.js{color:var(--gold);}     /* string */
+.jn{color:var(--green);}    /* number */
+.jb{color:var(--magenta);}  /* bool/null */
+
+/* footer */
+.foot{
+  margin-top:16px; display:flex; align-items:center; justify-content:space-between;
+  font-size:9px; letter-spacing:2px; color:var(--ink-ghost); padding:0 4px;
+}
+.foot .scr-row{display:flex; gap:14px;}
+
+/* scrollbars */
+::-webkit-scrollbar{width:9px;height:9px;}
+::-webkit-scrollbar-track{background:#100c0a;}
+::-webkit-scrollbar-thumb{background:#322b26; border-radius:5px;border:2px solid #100c0a;}
+
+/* target label pill */
+.pill{
+  display:inline-flex; align-items:center; gap:6px;
+  font-size:9px; letter-spacing:1.5px; padding:4px 10px; border-radius:20px;
+  background:linear-gradient(#241c12,#1a140e); border:1px solid var(--amber-deep);
+  color:var(--gold); text-transform:uppercase; font-weight:700;
+}
+.pill .dot{width:6px;height:6px;border-radius:50%;background:var(--amber); box-shadow:0 0 7px var(--amber);}
+</style>
+</head>
+<body>
+<div class="console">
+
+  <!-- ================= TOP BRIDGE ================= -->
+  <div class="bridge">
+    <div class="module brand">
+      <div class="brand-row">
+        <div class="logo-dot"></div>
+        <div>
+          <h1>ORCHESTRA</h1>
+          <div class="sub">AI&nbsp;ORCHESTRATOR · STUDIO&nbsp;CONSOLE</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module transport">
+      <div class="readout">
+        <div class="rl">Tempo</div>
+        <div class="lcd big"><span id="rd-bpm">124</span><span style="font-size:13px;color:var(--ink-faint);">&nbsp;BPM</span></div>
+      </div>
+      <div class="readout">
+        <div class="rl">Bar</div>
+        <div class="lcd med" id="rd-bar">64</div>
+      </div>
+      <div class="readout">
+        <div class="rl">Since&nbsp;Change</div>
+        <div class="lcd med green" id="rd-since">0</div>
+      </div>
+      <div class="readout">
+        <div class="rl">Target</div>
+        <div class="pill" style="margin-top:4px;"><span class="dot"></span><span id="rd-target">PRO3</span></div>
+      </div>
+    </div>
+
+    <div class="module master-right">
+      <div>
+        <div class="rotary" id="section-rotary">
+          <div class="ticks" id="rotary-ticks"></div>
+          <div class="cap"></div>
+          <div class="pointer"></div>
+        </div>
+        <div class="section-name" id="rd-section">DROP</div>
+      </div>
+      <div class="energy-stack">
+        <div class="module-label">Energy</div>
+        <div class="energy-label" id="rd-energy">HIGH</div>
+        <div class="seg" id="energy-seg"></div>
+        <div class="tally" id="master-tally">
+          <span class="lamp"></span><span class="t" id="rd-tally">LIVE</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MAIN ================= -->
+  <div class="main">
+
+    <!-- LEFT COLUMN -->
+    <div class="col-left">
+
+      <!-- CHANNEL STRIPS -->
+      <div class="module">
+        <div class="mod-head">
+          <span class="module-label">Voice&nbsp;Channels</span>
+          <span class="hint">MELODY · BASS · CHORD · PAD → DEVICE</span>
+        </div>
+        <div class="strips" id="strips"></div>
+      </div>
+
+      <!-- FORCE GRID -->
+      <div class="module">
+        <div class="mod-head">
+          <span class="module-label">Force&nbsp;Clip&nbsp;Matrix · 8×8</span>
+          <span class="hint">TRK 0–3 RHYTHM · 4–5 BASS/MEL · 6–7 CHORD/LEAD</span>
+        </div>
+        <div class="force-wrap">
+          <div class="force-grid" id="force-grid"></div>
+          <div class="force-legend">
+            <div class="lg"><span class="sw rhythm"></span>Rhythm / Perc</div>
+            <div class="lg"><span class="sw bass"></span>Bass / Melodic</div>
+            <div class="lg"><span class="sw chord"></span>Chord / Lead</div>
+            <div class="lg"><span class="sw mpc"></span>MPC clip</div>
+            <div class="lg" style="margin-left:auto;">ROWS&nbsp;↑&nbsp;sparse → climactic</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- K-BOARD CUE -->
+      <div class="module">
+        <div class="mod-head">
+          <span class="module-label">K-Board · Listening&nbsp;Cue</span>
+          <span class="hint">user_input → AI</span>
+        </div>
+        <div class="kboard">
+          <div class="kb-screen">
+            <span class="kb-tag">PERFORMER</span>
+            <div class="kb-icon"><div class="kb-keys" id="kb-keys"></div></div>
+            <div class="kb-text" id="kb-text">—</div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /col-left -->
+
+    <!-- RIGHT COLUMN -->
+    <div class="col-right">
+
+      <!-- ACTION LOG -->
+      <div class="module log">
+        <div class="mod-head">
+          <span class="module-label">Decision&nbsp;Log · last_actions</span>
+          <span class="hint">8-BAR CYCLE</span>
+        </div>
+        <div class="log-tape" id="log-tape"></div>
+      </div>
+
+      <!-- RIG STATUS -->
+      <div class="module rig">
+        <div class="mod-head" style="margin:-13px -15px 0; padding:9px 14px 7px;">
+          <span class="module-label">Rig · DJ&nbsp;Link &amp;&nbsp;Squid</span>
+          <span class="hint">STAGE 4–5</span>
+        </div>
+        <div class="rig-grid">
+          <div class="deck">
+            <div class="dl"><span>CDJ&nbsp;A</span><span id="cdj-a-bpm">—</span></div>
+            <div class="dv" id="cdj-a-track">no track</div>
+          </div>
+          <div class="deck">
+            <div class="dl"><span>CDJ&nbsp;B</span><span id="cdj-b-bpm">—</span></div>
+            <div class="dv" id="cdj-b-track">no track</div>
+          </div>
+          <div class="xf-wrap">
+            <div class="xf-label"><span>A</span><span>CROSSFADER</span><span>B</span></div>
+            <div class="xf"><div class="knob" id="xf-knob"></div></div>
+          </div>
+          <div class="squid-row">
+            <span class="sl">SQUID&nbsp;TRACKS</span>
+            <div class="squid-tracks" id="squid-tracks"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RAW JSON -->
+      <div class="module raw">
+        <div class="raw-head">
+          <span class="module-label">Raw&nbsp;Session&nbsp;State</span>
+          <div class="toggle on" id="raw-toggle">
+            <span class="tl">JSON</span><span class="sw"></span>
+          </div>
+        </div>
+        <div class="raw-body" id="raw-body">
+          <pre id="raw-json"></pre>
+        </div>
+      </div>
+
+    </div><!-- /col-right -->
+  </div><!-- /main -->
+
+  <div class="foot">
+    <span>ORCHESTRA · STUDIO CONSOLE MK&nbsp;I</span>
+    <div class="scr-row">
+      <span class="screw"></span><span class="screw"></span><span class="screw"></span>
+    </div>
+    <span>render(state) · SSE-READY</span>
+  </div>
+
+</div>
+
+<script>
+/* =====================================================================
+   SAMPLE STATES (exact contract from the orchestrator snapshot)
+   ===================================================================== */
+window.SAMPLE_STATES = {"calm":{"bpm":124,"bar":8,"bars_since_change":8,"section":"intro","energy":"low","active_clips":[[0,1],[4,0]],"mpc_active_clips":[],"pro2_note":null,"prophet6_notes":[],"volca_last":null,"squid_patterns":{},"squid_muted_tracks":[],"cdj_a_track":null,"cdj_b_track":null,"cdj_a_bpm":null,"cdj_b_bpm":null,"crossfader_position":0.5,"last_actions":["set_section intro (low)","launch_force_clip (0,1)"],"user_input":"","performance_target":"pro3","voice_assignments":{"melody":"pro2","bass":"pro3","chord":"prophet6","pad":"prophet6"},"muted":false},"drop":{"bpm":124,"bar":64,"bars_since_change":0,"section":"drop","energy":"high","active_clips":[[0,5],[1,6],[3,4],[4,5],[6,7],[7,6]],"mpc_active_clips":[[2,3]],"pro2_note":55,"prophet6_notes":[48,51,55],"volca_last":"fm n50","squid_patterns":{},"squid_muted_tracks":[],"cdj_a_track":null,"cdj_b_track":null,"cdj_a_bpm":null,"cdj_b_bpm":null,"crossfader_position":0.5,"last_actions":["set_section drop (high)","launch_force_clip (6,7)","play_prophet6_chord [48,51,55]","play_volca fm"],"user_input":"held Cm9, sustained pressure","performance_target":"pro3","voice_assignments":{"melody":"pro2","bass":"pro3","chord":"prophet6","pad":"prophet6"},"muted":true}};
+
+/* =====================================================================
+   CONSTANTS / HELPERS
+   ===================================================================== */
+const SECTIONS = ["intro","verse","build","drop","breakdown","outro"];
+const ENERGY_ORDER = ["low","medium","high"];
+const VOICE_ROLES = ["melody","bass","chord","pad"];
+const VOICE_ACCENT = {melody:"var(--v-melody)",bass:"var(--v-bass)",chord:"var(--v-chord)",pad:"var(--v-pad)"};
+const ENERGY_PIPS = {low:2, medium:4, high:6}; // of 6
+
+// Force track → zone (matches Force MIDI mapping convention)
+function trackZone(t){
+  if(t<=3) return "rhythm";
+  if(t<=5) return "bass";
+  return "chord";
+}
+function noteName(n){
+  if(n===null||n===undefined) return null;
+  const names=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+  return names[((n%12)+12)%12] + (Math.floor(n/12)-1);
+}
+function el(id){return document.getElementById(id);}
+function set(node, html){ if(node) node.innerHTML = html; }
+
+/* =====================================================================
+   ONE-TIME SCAFFOLD (structure that doesn't depend on state)
+   ===================================================================== */
+(function scaffold(){
+  // rotary ticks (one per section, 6, swept over 270deg)
+  const ticks = el("rotary-ticks");
+  const N = SECTIONS.length;
+  let th = "";
+  for(let i=0;i<N;i++){
+    const ang = -135 + (i/(N-1))*270;
+    th += `<i style="transform:translate(-50%,-100%) rotate(${ang}deg)"></i>`;
+  }
+  ticks.innerHTML = th;
+
+  // energy segment pips (6)
+  el("energy-seg").innerHTML = Array.from({length:6},()=>`<span class="pip"></span>`).join("");
+
+  // k-board mini keys (13)
+  el("kb-keys").innerHTML = Array.from({length:13},()=>`<i></i>`).join("");
+
+  // squid tracks (8)
+  el("squid-tracks").innerHTML = Array.from({length:8},()=>`<i></i>`).join("");
+
+  // raw toggle behaviour
+  const tog = el("raw-toggle"), body = el("raw-body");
+  tog.addEventListener("click", ()=>{
+    const on = tog.classList.toggle("on");
+    body.classList.toggle("hidden", !on);
+  });
+})();
+
+/* =====================================================================
+   render(state)  — single entry point. Could be driven by EventSource:
+     const es = new EventSource('/events');
+     es.onmessage = e => render(JSON.parse(e.data));
+   Every visual below is derived purely from `state`.
+   ===================================================================== */
+function render(state){
+  const s = state || {};
+
+  /* ---- master transport ---- */
+  set(el("rd-bpm"), (s.bpm ?? "—"));
+  set(el("rd-bar"), String(s.bar ?? 0).padStart(2,"0"));
+  const since = s.bars_since_change ?? 0;
+  const sinceNode = el("rd-since");
+  set(sinceNode, since);
+  // "since change" glows green when fresh decision (0-1), amber as it ages
+  sinceNode.className = "lcd med " + (since <= 1 ? "green" : (since >= 6 ? "cyan" : ""));
+  set(el("rd-target"), (s.performance_target ?? "—").toUpperCase());
+
+  /* ---- section rotary ---- */
+  const secIdx = Math.max(0, SECTIONS.indexOf(s.section));
+  const rot = el("section-rotary");
+  rot.style.setProperty("--val", (SECTIONS.length>1 ? secIdx/(SECTIONS.length-1) : 0));
+  set(el("rd-section"), (s.section ?? "—").toUpperCase());
+
+  /* ---- energy meter ---- */
+  const energy = s.energy || "low";
+  set(el("rd-energy"), energy.toUpperCase());
+  const pips = el("energy-seg").children;
+  const onCount = ENERGY_PIPS[energy] ?? 0;
+  for(let i=0;i<pips.length;i++){
+    pips[i].className = "pip" + (i < onCount ? " on " + energy : "");
+  }
+
+  /* ---- master mute / live tally ---- */
+  const tally = el("master-tally");
+  const muted = !!s.muted;
+  tally.className = "tally " + (muted ? "muted" : "live");
+  set(el("rd-tally"), muted ? "MUTED" : "LIVE");
+
+  /* ---- VOICE CHANNEL STRIPS ---- */
+  renderStrips(s);
+
+  /* ---- FORCE 8×8 MATRIX ---- */
+  renderForce(s);
+
+  /* ---- K-BOARD CUE ---- */
+  renderKboard(s);
+
+  /* ---- DECISION LOG ---- */
+  renderLog(s);
+
+  /* ---- RIG (DJ + Squid) ---- */
+  renderRig(s);
+
+  /* ---- RAW JSON ---- */
+  el("raw-json").innerHTML = highlightJSON(s);
+}
+
+/* ---------- voice strips ---------- */
+function renderStrips(s){
+  const va = s.voice_assignments || {};
+  const energy = s.energy || "low";
+  // a coarse "level" per voice from energy, so faders/ladders feel alive
+  const baseLevel = {low:.34, medium:.62, high:.9}[energy] ?? .5;
+  const muted = !!s.muted;
+
+  // live-note cues per role, pulled from the right device fields
+  function cueFor(role, dev){
+    if(dev==="pro2" && s.pro2_note!=null) return `note <b>${noteName(s.pro2_note)}</b>`;
+    if(dev==="prophet6" && Array.isArray(s.prophet6_notes) && s.prophet6_notes.length)
+      return "chord <b>" + s.prophet6_notes.map(noteName).join(" ") + "</b>";
+    if((dev==="volca"||dev==="volcas") && s.volca_last) return `<b>${s.volca_last}</b>`;
+    return null;
+  }
+
+  let html = "";
+  VOICE_ROLES.forEach((role, i)=>{
+    const dev = (va[role] || "—");
+    const accent = VOICE_ACCENT[role];
+    const cue = cueFor(role, dev);
+    // slight per-voice level variance so the desk isn't a flat wall
+    const lvl = muted ? 0.06 : Math.min(1, Math.max(.12, baseLevel + (i-1.5)*0.06 + (cue?0.1:0)));
+    const ledN = Math.round(lvl*8);
+    let ladder = "";
+    for(let k=0;k<8;k++){
+      const on = k < ledN;
+      const cls = k>=7 ? "peak" : (k>=5 ? "warn" : "");
+      ladder += `<i class="${on?"on "+cls:""}"></i>`;
+    }
+    html += `
+      <div class="strip" style="--accent:${accent}">
+        <div class="strip-head">
+          <span class="strip-role">${role}</span>
+          <span class="strip-num">CH ${i+1}</span>
+        </div>
+        <div class="strip-device">${String(dev).toUpperCase()}</div>
+        <div class="strip-now">${cue || (muted?'<span style="color:var(--ink-ghost)">muted</span>':'<span style="color:var(--ink-ghost)">idle</span>')}</div>
+        <div class="strip-body">
+          <div class="ladder">${ladder}</div>
+          <div class="fader-track"><div class="fader-cap" style="--pos:${lvl.toFixed(2)}"></div></div>
+        </div>
+        <div class="strip-foot">
+          <span class="mini-led ${(cue && !muted)?"on":""}"></span>
+          <span class="strip-stat">${muted?"MUTE":(cue?"SIGNAL":"ARMED")}</span>
+        </div>
+      </div>`;
+  });
+  set(el("strips"), html);
+}
+
+/* ---------- Force 8×8 step matrix ---------- */
+function renderForce(s){
+  const active = new Set((s.active_clips||[]).map(c=>c[0]+","+c[1]));
+  const mpc = new Set((s.mpc_active_clips||[]).map(c=>c[0]+","+c[1]));
+  const ROLE_HEAD = ["RHY","RHY","RHY","RHY","BASS","MEL","CHRD","LEAD"];
+  const SCENE_LABEL = ["sparse","sparse","medium","medium","full","full","climax","climax"];
+
+  let html = `<div class="fg-corner">SCN&nbsp;\\&nbsp;TRK</div>`;
+  // column headers (tracks 0-7)
+  for(let t=0;t<8;t++){
+    html += `<div class="fg-colhead">${t}<span class="role">${ROLE_HEAD[t]}</span></div>`;
+  }
+  // rows: scene 7 (climactic) at top → scene 0 (sparse) at bottom
+  for(let scene=7; scene>=0; scene--){
+    html += `<div class="fg-rowhead"><b>${scene}</b><br>${SCENE_LABEL[scene]}</div>`;
+    for(let t=0;t<8;t++){
+      const key = t+","+scene;
+      const zone = trackZone(t);
+      const lit = active.has(key);
+      const isMpc = mpc.has(key);
+      const cls = ["cell","zone-"+zone];
+      if(lit){ cls.push("lit", zone); }
+      if(isMpc){ cls.push("lit","mpc"); }
+      html += `<div class="${cls.join(" ")}"><span class="pulse"></span></div>`;
+    }
+  }
+  set(el("force-grid"), html);
+}
+
+/* ---------- K-Board cue ---------- */
+function renderKboard(s){
+  const ui = (s.user_input || "").trim();
+  const txt = el("kb-text");
+  const keys = el("kb-keys").children;
+  if(ui){
+    txt.className = "kb-text";
+    txt.textContent = '"' + ui + '"';
+    // light a pseudo-chord of keys based on the string hash (stable, decorative)
+    let h = 0; for(const ch of ui) h = (h*31 + ch.charCodeAt(0)) >>> 0;
+    for(let i=0;i<keys.length;i++){
+      keys[i].className = ((h >> i) & 1) ? "act" : "";
+    }
+  } else {
+    txt.className = "kb-text idle";
+    txt.textContent = "performer silent — no input";
+    for(let i=0;i<keys.length;i++) keys[i].className = "";
+  }
+}
+
+/* ---------- decision log (newest first) ---------- */
+function renderLog(s){
+  const acts = (s.last_actions||[]).slice();
+  if(!acts.length){
+    set(el("log-tape"), `<div class="log-line"><span class="lt">··</span>awaiting first decision…</div>`);
+    return;
+  }
+  const rev = acts.slice().reverse();
+  let html = "";
+  rev.forEach((a, i)=>{
+    const sp = a.indexOf(" ");
+    const verb = sp>0 ? a.slice(0,sp) : a;
+    const rest = sp>0 ? a.slice(sp+1) : "";
+    const fresh = i===0;
+    html += `<div class="log-line ${fresh?"fresh":""}">
+        <span class="lt">${i===0?"NOW":(-i)}</span>
+        <span><span class="verb">${verb}</span> ${rest}</span>
+      </div>`;
+  });
+  set(el("log-tape"), html);
+}
+
+/* ---------- rig: DJ decks, crossfader, squid ---------- */
+function renderRig(s){
+  function deck(trackId, bpm, trackNode, bpmNode){
+    const tn = el(trackNode), bn = el(bpmNode);
+    if(trackId==null){
+      tn.textContent = "no track"; tn.className = "dv";
+      bn.textContent = "—";
+    } else {
+      tn.textContent = "TRK " + trackId; tn.className = "dv live";
+      bn.textContent = (bpm!=null ? bpm.toFixed(1)+" BPM" : "—");
+    }
+  }
+  deck(s.cdj_a_track, s.cdj_a_bpm, "cdj-a-track","cdj-a-bpm");
+  deck(s.cdj_b_track, s.cdj_b_bpm, "cdj-b-track","cdj-b-bpm");
+
+  const xf = (typeof s.crossfader_position==="number") ? s.crossfader_position : 0.5;
+  el("xf-knob").style.setProperty("--p", xf);
+
+  const muted = new Set(s.squid_muted_tracks||[]);
+  const patterns = s.squid_patterns || {};
+  const st = el("squid-tracks").children;
+  for(let i=0;i<st.length;i++){
+    const m = muted.has(i);
+    st[i].className = m ? "muted" : "";
+    st[i].title = m ? `track ${i} muted` : (patterns[i]!=null ? `pattern ${patterns[i]}` : `track ${i}`);
+  }
+}
+
+/* ---------- syntax-highlighted JSON ---------- */
+function highlightJSON(obj){
+  let json = JSON.stringify(obj, null, 2);
+  json = json.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  return json.replace(
+    /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?)/g,
+    (m)=>{
+      let cls = "jn";
+      if(/^"/.test(m)){ cls = /:$/.test(m) ? "jk" : "js"; }
+      else if(/true|false|null/.test(m)){ cls = "jb"; }
+      return `<span class="${cls}">${m}</span>`;
+    }
+  );
+}
+
+/* =====================================================================
+   Deterministic hook for the screenshotter / demos.
+   ===================================================================== */
+window.__setState = function(name){
+  const st = window.SAMPLE_STATES[name];
+  if(!st){ console.warn("unknown sample state:", name); return; }
+  render(st);
+};
+
+// default view = the 'drop' state
+window.addEventListener("DOMContentLoaded", ()=> window.__setState("drop"));
+// also fire immediately in case DOMContentLoaded already passed
+window.__setState("drop");
+</script>
+</body>
+</html>

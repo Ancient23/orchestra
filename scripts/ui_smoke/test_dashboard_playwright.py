@@ -151,17 +151,25 @@ def main() -> int:
             page.title() == "AI Music Orchestrator",
             f"title={page.title()!r}",
         )
+        # The Performance HUD brands with a wordmark (ORCHESTRA + tagline)
+        # instead of a plain <h1>; assert the brand text is present.
         check(
             "heading_present",
-            "AI MUSIC ORCHESTRATOR" in page.locator("h1").inner_text(),
-            page.locator("h1").inner_text(),
+            "ORCHESTRA" in page.locator(".brand").inner_text().upper(),
+            page.locator(".brand").inner_text(),
         )
 
-        # The cards are populated by the first SSE frame (EventSource /state).
-        # Wait for the live region to reflect the seeded values.
+        # The HUD is populated by the first SSE frame (EventSource /state). The
+        # #section / #energy live regions render the value UPPERCASED (it's a
+        # stage readout), so match case-insensitively. Wait for the live region
+        # to reflect the seeded values.
         try:
-            expect(page.locator("#section")).to_have_text(SEED_SECTION, timeout=6000)
-            expect(page.locator("#energy")).to_have_text(SEED_ENERGY, timeout=6000)
+            expect(page.locator("#section")).to_have_text(
+                re.compile(SEED_SECTION, re.I), timeout=6000
+            )
+            expect(page.locator("#energy")).to_have_text(
+                re.compile(SEED_ENERGY, re.I), timeout=6000
+            )
             expect(page.locator("#bpm")).to_have_text(SEED_BPM, timeout=6000)
             seeded_dom = True
             detail = (
@@ -276,8 +284,12 @@ def main() -> int:
 
         # --- (f) assert change reflected: live DOM (next SSE tick ~1s) ------
         try:
-            expect(page.locator("#section")).to_have_text(NEW_SECTION, timeout=5000)
-            expect(page.locator("#energy")).to_have_text(NEW_ENERGY, timeout=5000)
+            expect(page.locator("#section")).to_have_text(
+                re.compile(NEW_SECTION, re.I), timeout=5000
+            )
+            expect(page.locator("#energy")).to_have_text(
+                re.compile(NEW_ENERGY, re.I), timeout=5000
+            )
             dom_override_ok = True
             dom_detail = (
                 f"section={page.locator('#section').inner_text()} "

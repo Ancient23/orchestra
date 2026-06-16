@@ -26,6 +26,8 @@ extra, and the strings can be unit-tested directly. ``web.py`` imports
 ``SKINS`` / ``DEFAULT_SKIN`` from here.
 """
 
+import json
+
 from .config import DEFAULT_SKIN, ENERGIES, SECTIONS
 
 # The section/energy override buttons are GENERATED from the config tuples so the
@@ -62,9 +64,28 @@ def _switcher(active: str) -> str:
         f'href="/?skin={name}">{label}</a>'
         for name, label in (("hud", "HUD"), ("console", "CONSOLE"))
     )
+    # A RACK link to the second page (the /wiring patchbay reference), carrying
+    # the active skin so the two pages stay in the SAME skin as you cross over.
+    nav = f'<a class="skin-link nav-rack" href="/wiring?skin={active}">RACK</a>'
     return (
         '<div class="skin-switch" title="Dashboard skin (setup)">'
-        '<span class="skin-lab">SKIN</span>' + links + "</div>"
+        '<span class="skin-lab">SKIN</span>' + links + nav + "</div>"
+    )
+
+
+def _wiring_switcher(active: str) -> str:
+    """The header control for the /wiring page: the SAME 'SKIN: HUD | CONSOLE'
+    switcher (links to ``/wiring?skin=...`` so the skin sticks across the page)
+    plus a clear DASH link back to the dashboard ``/`` in the active skin."""
+    links = "".join(
+        f'<a class="skin-link{" on" if name == active else ""}" '
+        f'href="/wiring?skin={name}">{label}</a>'
+        for name, label in (("hud", "HUD"), ("console", "CONSOLE"))
+    )
+    nav = f'<a class="skin-link nav-dash" href="/?skin={active}">DASH</a>'
+    return (
+        '<div class="skin-switch" title="Skin (setup)">'
+        '<span class="skin-lab">SKIN</span>' + links + nav + "</div>"
     )
 
 
@@ -86,6 +107,28 @@ _SWITCHER_STICK_JS = """
         var saved = localStorage.getItem("orch.skin");
         if (saved && saved !== DEFAULT && KNOWN.indexOf(saved) !== -1) {
           window.location.replace("/?skin=" + saved);
+        }
+      }
+    } catch (e) { /* localStorage may be unavailable; skin still works */ }
+  })();
+""".replace("%DEFAULT_SKIN%", DEFAULT_SKIN)
+
+# Same stickiness logic for the /wiring page — it navigates within /wiring so the
+# chosen skin carries across the second page too (it shares the orch.skin key so
+# the choice is consistent between the dashboard and the rack reference).
+_WIRING_STICK_JS = """
+  (function(){
+    try {
+      var params = new URLSearchParams(window.location.search);
+      var urlSkin = params.get("skin");
+      var KNOWN = ["hud", "console"];
+      var DEFAULT = "%DEFAULT_SKIN%";
+      if (urlSkin && KNOWN.indexOf(urlSkin) !== -1) {
+        localStorage.setItem("orch.skin", urlSkin);
+      } else if (!urlSkin) {
+        var saved = localStorage.getItem("orch.skin");
+        if (saved && saved !== DEFAULT && KNOWN.indexOf(saved) !== -1) {
+          window.location.replace("/wiring?skin=" + saved);
         }
       }
     } catch (e) { /* localStorage may be unavailable; skin still works */ }
@@ -1890,6 +1933,492 @@ es.onmessage = (ev) => { try { render(JSON.parse(ev.data)); } catch (e) {} };
 )
 
 
+# =====================================================================
+# /wiring — the patchbay / rack-reference page (second page of the dashboard)
+# =====================================================================
+# A "Reason rack flipped around to see the cabling" view of the WHOLE studio rig.
+# It is ONE layout (HTML/CSS/JS) themed by per-skin TOKENS so it wears the SAME
+# skin as the front dashboard and switches with it — we do NOT duplicate the
+# layout per skin. The page loads its model from /wiring.json (devices +
+# connections + the live-detected auto_connected ids) and offers:
+#   * FRONT — devices as faceplate cards, grouped into rack sections, dimmed if
+#     their stage isn't active yet.
+#   * BACK (patchbay) — the cables drawn between devices, COLOUR-CODED by signal
+#     type (with a legend) and styled by STATUS: LIVE (auto-detected), connected
+#     (manually ticked), or not-connected (dashed/dim).
+#   * a CSS 3D rotateY flip to go front<->back, and per-stage + overall tallies.
+# Hybrid status: auto_connected ids start as LIVE and are NOT manually
+# toggleable; every other cable is click-to-toggle, persisted in localStorage.
+
+# Per-skin THEME TOKENS. Each maps to CSS custom properties on the wiring page's
+# :root; the layout reads ONLY these tokens so a new skin is just a new dict.
+# `sig` are the eight signal-type legend colours (keys == web_wiring.SIGNAL_TYPES).
+_WIRING_THEMES: dict[str, dict] = {
+    "hud": {
+        "bg": (
+            "radial-gradient(1200px 720px at 78% -8%, rgba(255,46,136,0.10), transparent 60%),"
+            "radial-gradient(1000px 700px at 6% 110%, rgba(60,120,255,0.10), transparent 55%),"
+            "linear-gradient(180deg,#0a0c14,#05060a 60%,#030407)"
+        ),
+        "panel": "rgba(18,22,34,0.66)",
+        "panel_edge": "rgba(120,150,220,0.18)",
+        "card": "linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.012))",
+        "ink0": "#eef2ff",
+        "ink1": "#aeb8d8",
+        "ink2": "#6c7494",
+        "ink3": "#444c68",
+        "accent": "#ff2e88",
+        "accent_glow": "rgba(255,46,136,0.55)",
+        "ok": "#46f0c0",
+        "mono": "'SF Mono','JetBrains Mono','Fira Code',ui-monospace,Menlo,monospace",
+        "sans": "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif",
+        "radius": "14px",
+        "sig": {
+            "usb_midi": "#46f0c0",
+            "din_midi": "#5fd07a",
+            "cv_gate": "#ff6a3d",
+            "audio": "#ff2e88",
+            "ethernet_prodjlink": "#7aa2ff",
+            "ethernet_link": "#39b6ff",
+            "analog_sync": "#ffcf4d",
+            "digital_coax": "#a06bff",
+        },
+    },
+    "console": {
+        "bg": (
+            "radial-gradient(1200px 700px at 18% -10%, #2a2320 0%, transparent 60%),"
+            "radial-gradient(1000px 800px at 110% 120%, #251f1c 0%, transparent 55%),"
+            "#15110f"
+        ),
+        "panel": "linear-gradient(180deg,#221d1a,#1a1614)",
+        "panel_edge": "#0d0b0a",
+        "card": "linear-gradient(180deg,#241f1b,#1b1714)",
+        "ink0": "#f3ece2",
+        "ink1": "#b6a899",
+        "ink2": "#7c7066",
+        "ink3": "#564d46",
+        "accent": "#f5a623",
+        "accent_glow": "rgba(245,166,35,0.55)",
+        "ok": "#5fd07a",
+        "mono": "'SF Mono',ui-monospace,'Roboto Mono',Menlo,Consolas,monospace",
+        "sans": "'Helvetica Neue',Inter,Arial,system-ui,sans-serif",
+        "radius": "10px",
+        "sig": {
+            "usb_midi": "#f5a623",
+            "din_midi": "#ffcf6b",
+            "cv_gate": "#ff5a4d",
+            "audio": "#e35fb0",
+            "ethernet_prodjlink": "#5a8cff",
+            "ethernet_link": "#46d6e0",
+            "analog_sync": "#5fd07a",
+            "digital_coax": "#a06bff",
+        },
+    },
+}
+
+# Human-readable signal labels for the legend (one source, both skins).
+_SIGNAL_LABELS = {
+    "usb_midi": "USB MIDI",
+    "din_midi": "DIN MIDI",
+    "cv_gate": "CV / Gate",
+    "audio": "Audio",
+    "ethernet_prodjlink": "Pro DJ Link",
+    "ethernet_link": "Ableton Link",
+    "analog_sync": "Analog Sync",
+    "digital_coax": "Digital Coax",
+}
+
+
+def _wiring_root_vars(theme: dict) -> str:
+    """Render a theme dict into a CSS :root custom-property block."""
+    sig_vars = "".join(
+        f"  --sig-{name.replace('_', '-')}:{color};\n"
+        for name, color in theme["sig"].items()
+    )
+    return (
+        ":root{\n"
+        "  color-scheme:dark;\n"
+        f"  --bg:{theme['bg']};\n"
+        f"  --panel:{theme['panel']};\n"
+        f"  --panel-edge:{theme['panel_edge']};\n"
+        f"  --card:{theme['card']};\n"
+        f"  --ink-0:{theme['ink0']};\n"
+        f"  --ink-1:{theme['ink1']};\n"
+        f"  --ink-2:{theme['ink2']};\n"
+        f"  --ink-3:{theme['ink3']};\n"
+        f"  --accent:{theme['accent']};\n"
+        f"  --accent-glow:{theme['accent_glow']};\n"
+        f"  --ok:{theme['ok']};\n"
+        f"  --mono:{theme['mono']};\n"
+        f"  --sans:{theme['sans']};\n"
+        f"  --radius:{theme['radius']};\n" + sig_vars + "}"
+    )
+
+
+# The layout's CSS — token-driven, identical across skins (only the :root vars
+# above change). The 3D flip is a `.flip-stage` perspective with two faces
+# (`.face-front` / `.face-back`); a `.flipped` class on the stage rotateY(180deg)s.
+_WIRING_CSS = r"""
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;}
+body{
+  font-family:var(--sans); color:var(--ink-0); background:var(--bg);
+  min-height:100vh; -webkit-font-smoothing:antialiased; padding:16px 20px 24px;
+}
+a{color:inherit;}
+.wrap{max-width:1480px; margin:0 auto; display:flex; flex-direction:column; gap:16px;}
+
+/* ---- header ---- */
+.whead{ display:flex; align-items:center; gap:18px; flex-wrap:wrap;
+  background:var(--panel); border:1px solid var(--panel-edge); border-radius:var(--radius);
+  padding:12px 18px; }
+.wbrand{ display:flex; align-items:center; gap:12px; }
+.wbrand .logo{ width:30px; height:30px; border-radius:8px; flex:none;
+  background:radial-gradient(circle at 32% 28%, var(--accent), #7a1840 80%);
+  box-shadow:0 0 18px var(--accent-glow); }
+.wbrand b{ font-size:15px; letter-spacing:4px; font-weight:800; display:block; line-height:1; }
+.wbrand span{ font-family:var(--mono); font-size:9px; letter-spacing:2.5px; color:var(--ink-2);
+  text-transform:uppercase; }
+.whead .spacer{ flex:1; }
+.flip-btn{ font-family:var(--mono); font-size:11px; letter-spacing:1.5px; text-transform:uppercase;
+  color:var(--ink-0); cursor:pointer; padding:8px 16px; border-radius:9px;
+  background:var(--card); border:1px solid var(--accent); box-shadow:0 0 12px var(--accent-glow);
+  transition:all .15s ease; }
+.flip-btn:hover{ filter:brightness(1.15); }
+.flip-btn .who{ color:var(--accent); font-weight:800; }
+
+/* skin switcher (same control as the dashboard) */
+.skin-switch{ display:inline-flex; align-items:center; gap:6px; font-family:var(--mono);
+  font-size:9px; letter-spacing:1.5px; text-transform:uppercase; padding:5px 9px;
+  border-radius:999px; border:1px solid var(--panel-edge); background:var(--card); }
+.skin-switch .skin-lab{ color:var(--ink-3); }
+.skin-switch .skin-link{ color:var(--ink-2); text-decoration:none; padding:2px 6px;
+  border-radius:6px; transition:color .15s, background .15s; }
+.skin-switch .skin-link:hover{ color:var(--ink-0); }
+.skin-switch .skin-link.on{ color:#fff; background:var(--accent-glow); font-weight:700; }
+.skin-switch .nav-dash, .skin-switch .nav-rack{ color:var(--accent); }
+
+/* overall tally chip */
+.tally-chip{ font-family:var(--mono); font-size:11px; letter-spacing:1px; text-transform:uppercase;
+  padding:7px 13px; border-radius:999px; border:1px solid var(--panel-edge); background:var(--card);
+  color:var(--ink-1); }
+.tally-chip b{ color:var(--accent); font-weight:800; }
+.tally-chip .live{ color:var(--ok); }
+
+/* ---- legend ---- */
+.legend{ display:flex; flex-wrap:wrap; gap:14px; align-items:center;
+  background:var(--panel); border:1px solid var(--panel-edge); border-radius:var(--radius); padding:10px 16px; }
+.legend .lg{ display:flex; align-items:center; gap:7px; font-family:var(--mono); font-size:9.5px;
+  letter-spacing:1px; text-transform:uppercase; color:var(--ink-1); }
+.legend .lg .sw{ width:22px; height:3px; border-radius:2px; }
+.legend .stat-key{ margin-left:auto; display:flex; gap:14px; }
+.legend .stat-key .sk{ display:flex; align-items:center; gap:6px; font-family:var(--mono);
+  font-size:9.5px; letter-spacing:1px; text-transform:uppercase; color:var(--ink-2); }
+.legend .stat-key .ln{ width:24px; height:0; border-top:3px solid var(--ink-3); }
+.legend .stat-key .ln.live{ border-top-style:solid; border-color:var(--ok); box-shadow:0 0 6px var(--ok); }
+.legend .stat-key .ln.connected{ border-top-style:solid; border-color:var(--ink-1); }
+.legend .stat-key .ln.off{ border-top-style:dashed; border-color:var(--ink-3); }
+
+/* ---- 3D flip stage ---- */
+.flip-stage{ position:relative; perspective:2400px; }
+.flip-faces{ position:relative; transform-style:preserve-3d; transition:transform .8s cubic-bezier(.2,.7,.2,1); }
+.flip-stage.flipped .flip-faces{ transform:rotateY(180deg); }
+.face{ backface-visibility:hidden; -webkit-backface-visibility:hidden; top:0; left:0; right:0; }
+/* The face NOT driving the height is absolutely positioned and hidden behind.
+   Default: FRONT drives height, BACK is absolute+rotated. When `.flipped`, we
+   swap them so the (taller/shorter) BACK drives the height and is fully shown. */
+.face-back{ position:absolute; transform:rotateY(180deg); }
+.flip-stage.flipped .face-front{ position:absolute; }
+.flip-stage.flipped .face-back{ position:relative; }
+
+/* ---- rack sections (FRONT) ---- */
+.rack{ display:flex; flex-direction:column; gap:14px; }
+.rack-section{ background:var(--panel); border:1px solid var(--panel-edge); border-radius:var(--radius);
+  padding:12px 14px; }
+.rack-section > h3{ font-family:var(--mono); font-size:10px; letter-spacing:3px; text-transform:uppercase;
+  color:var(--ink-2); margin-bottom:10px; display:flex; align-items:center; gap:8px; }
+.rack-section > h3 .gt{ color:var(--ink-3); }
+.dev-row{ display:grid; grid-template-columns:repeat(auto-fill, minmax(168px,1fr)); gap:10px; }
+.dev-card{ position:relative; background:var(--card); border:1px solid var(--panel-edge);
+  border-radius:10px; padding:10px 12px; min-height:74px; overflow:hidden;
+  border-top:3px solid var(--accent); }
+.dev-card.dim{ opacity:0.34; filter:saturate(0.5); }
+.dev-card .dn{ font-family:var(--mono); font-size:12px; font-weight:800; letter-spacing:.5px;
+  color:var(--ink-0); text-transform:uppercase; }
+.dev-card .dr{ font-size:10.5px; color:var(--ink-2); margin-top:5px; line-height:1.3; }
+.dev-card .dstage{ position:absolute; top:8px; right:9px; font-family:var(--mono); font-size:8px;
+  letter-spacing:1px; color:var(--ink-3); padding:2px 6px; border-radius:5px;
+  border:1px solid var(--panel-edge); }
+.dev-card.dim .dstage{ color:var(--accent); border-color:var(--accent); }
+
+/* ---- patchbay (BACK) ---- */
+.patch{ display:flex; flex-direction:column; gap:14px; }
+.stage-block{ background:var(--panel); border:1px solid var(--panel-edge); border-radius:var(--radius);
+  padding:12px 14px; }
+.stage-block > h3{ font-family:var(--mono); font-size:10px; letter-spacing:3px; text-transform:uppercase;
+  color:var(--ink-2); margin-bottom:10px; display:flex; align-items:center; gap:10px; }
+.stage-block > h3 .stally{ font-size:9.5px; color:var(--ink-1); }
+.stage-block > h3 .stally b{ color:var(--accent); }
+.stage-block > h3 .stally.done b{ color:var(--ok); }
+.cables{ display:grid; grid-template-columns:repeat(auto-fill, minmax(330px,1fr)); gap:8px; }
+.cable{ display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px;
+  background:var(--card); border:1px solid var(--panel-edge); border-radius:9px; padding:9px 12px;
+  cursor:pointer; transition:border-color .15s, opacity .15s; }
+.cable.locked{ cursor:default; }
+.cable .ends{ min-width:0; }
+.cable .ep{ font-family:var(--mono); font-size:11px; color:var(--ink-0); white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; }
+.cable .ep .jk{ color:var(--ink-3); }
+.cable .arrow{ color:var(--ink-3); font-size:10px; }
+.cable .wire{ width:30px; height:0; align-self:center; }
+.cable .badge{ font-family:var(--mono); font-size:8px; letter-spacing:1px; text-transform:uppercase;
+  padding:3px 7px; border-radius:999px; white-space:nowrap; }
+/* status styling — the wire + the badge + the whole card read the state */
+.cable[data-status="off"]{ opacity:0.5; }
+.cable[data-status="off"] .wire{ border-top:2px dashed currentColor; }
+.cable[data-status="off"] .badge{ color:var(--ink-3); border:1px solid var(--ink-3); }
+.cable[data-status="connected"]{ opacity:1; }
+.cable[data-status="connected"] .wire{ border-top:3px solid currentColor; }
+.cable[data-status="connected"] .badge{ color:var(--ink-0); border:1px solid var(--ink-1); }
+.cable[data-status="live"]{ opacity:1; }
+.cable[data-status="live"] .wire{ border-top:3px solid currentColor; box-shadow:0 2px 8px currentColor; }
+.cable[data-status="live"] .badge{ color:#06120e; background:var(--ok); font-weight:800; }
+.cable[data-status="connected"]:hover, .cable[data-status="off"]:hover{ border-color:var(--accent); }
+
+::-webkit-scrollbar{ width:8px; height:8px; }
+::-webkit-scrollbar-thumb{ background:rgba(255,255,255,0.10); border-radius:4px; }
+"""
+
+
+def _wiring_page(active: str) -> str:
+    """Build the full /wiring HTML page for one skin (themed by its tokens).
+
+    ONE layout (``_WIRING_CSS`` + the body + the render script); only the
+    ``:root`` token block changes per skin, so adding a skin is a new theme dict.
+    The page fetches ``/wiring.json`` and renders the FRONT (faceplate cards) +
+    BACK (patchbay), applying the hybrid auto/manual status and persisting manual
+    toggles in localStorage.
+    """
+    theme = _WIRING_THEMES.get(active, _WIRING_THEMES[DEFAULT_SKIN])
+    root_vars = _wiring_root_vars(theme)
+    switcher = _wiring_switcher(active)
+    # The signal label + status maps are passed to the page as JSON for the
+    # legend + badges (single source — Python side).
+    sig_labels_js = json.dumps(_SIGNAL_LABELS)
+    return (
+        """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORCHESTRA — Rack Wiring</title>
+<style>
+"""
+        + root_vars
+        + _WIRING_CSS
+        + """
+</style>
+</head>
+<body data-skin=\""""
+        + active
+        + """\">
+  <div class="wrap">
+    <header class="whead">
+      <div class="wbrand">
+        <div class="logo"></div>
+        <div><b>ORCHESTRA</b><span>Rack Wiring &middot; Patchbay</span></div>
+      </div>
+      <button class="flip-btn" id="flip-btn">Flip rack &rarr; <span class="who" id="face-name">PATCHBAY</span></button>
+      <div class="spacer"></div>
+      <div class="tally-chip" id="overall-tally">&mdash;</div>
+      """
+        + switcher
+        + """
+    </header>
+
+    <div class="legend" id="legend"></div>
+
+    <div class="flip-stage" id="flip-stage">
+      <div class="flip-faces" id="flip-faces">
+        <section class="face face-front">
+          <div class="rack" id="rack"></div>
+        </section>
+        <section class="face face-back">
+          <div class="patch" id="patch"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+<script>"""
+        + _WIRING_STICK_JS
+        + r"""
+  const SIGNAL_LABELS = """
+        + sig_labels_js
+        + r""";
+  const $ = (id) => document.getElementById(id);
+  const LS_PREFIX = "orch.wire.";   // localStorage key per connection id
+  const GROUP_LABELS = {
+    host:"Host & Interfaces", studio:"Studio Instruments", volca:"Volca Rack",
+    mix:"Mixers & Sub-mixers", dj:"DJ Performance Rig", net:"Networking", out:"Output"
+  };
+
+  let MODEL = { devices: [], connections: [], auto_connected: [] };
+  let AUTO = new Set();          // connection ids detected LIVE
+  let DEVByKey = {};
+
+  /* status for a connection id: "live" (auto, locked), "connected" or "off". */
+  function statusFor(id){
+    if(AUTO.has(id)) return "live";
+    let saved = null;
+    try { saved = localStorage.getItem(LS_PREFIX + id); } catch(e){}
+    return saved === "1" ? "connected" : "off";
+  }
+  function sigColor(sig){ return getComputedStyle(document.documentElement)
+      .getPropertyValue("--sig-" + sig.replace(/_/g,"-")).trim() || "var(--ink-2)"; }
+
+  function devLabel(key){ const d = DEVByKey[key]; return d ? d.label : key; }
+  function jackText(ep){ return ep.jack ? ` <span class="jk">${ep.jack}</span>` : ""; }
+
+  /* ---------- FRONT: faceplate cards grouped into rack sections ---------- */
+  function renderFront(){
+    const groups = {};
+    MODEL.devices.forEach(d => { (groups[d.group] = groups[d.group] || []).push(d); });
+    const order = ["host","studio","volca","mix","dj","net","out"];
+    let html = "";
+    order.forEach(g => {
+      const list = groups[g]; if(!list || !list.length) return;
+      html += `<div class="rack-section"><h3>${GROUP_LABELS[g]||g} <span class="gt">&middot; ${list.length}</span></h3><div class="dev-row">`;
+      list.forEach(d => {
+        const dim = d.stage > ACTIVE_STAGE() ? " dim" : "";
+        html += `<div class="dev-card${dim}">
+            <div class="dstage">S${d.stage}</div>
+            <div class="dn">${d.label}</div>
+            <div class="dr">${d.role}</div>
+          </div>`;
+      });
+      html += `</div></div>`;
+    });
+    $("rack").innerHTML = html;
+  }
+
+  /* The "active stage" for dimming = the highest stage that is fully connected
+     (every cable in it live-or-connected), defaulting to at least Stage 1. */
+  function ACTIVE_STAGE(){
+    let active = 1;
+    for(let st=1; st<=5; st++){
+      const cables = MODEL.connections.filter(c => c.stage === st);
+      if(cables.length && cables.every(c => statusFor(c.id) !== "off")) active = st;
+      else break;
+    }
+    return active;
+  }
+
+  /* ---------- BACK: the patchbay, grouped by stage ---------- */
+  function renderBack(){
+    let html = "";
+    for(let st=1; st<=5; st++){
+      const cables = MODEL.connections.filter(c => c.stage === st);
+      if(!cables.length) continue;
+      const done = cables.filter(c => statusFor(c.id) !== "off").length;
+      const allDone = done === cables.length;
+      html += `<div class="stage-block"><h3>Stage ${st}
+          <span class="stally${allDone?" done":""}"><b>${done}</b>/${cables.length} connected</span></h3>
+          <div class="cables">`;
+      cables.forEach(c => {
+        const status = statusFor(c.id);
+        const color = sigColor(c.signal);
+        const locked = AUTO.has(c.id) ? " locked" : "";
+        const badge = status === "live" ? "LIVE" : SIGNAL_LABELS[c.signal] || c.signal;
+        html += `<div class="cable${locked}" data-id="${c.id}" data-status="${status}"
+              style="color:${color}" title="${c.note||""}">
+            <span class="ends">
+              <span class="ep">${devLabel(c.from.device)}${jackText(c.from)}</span>
+              <span class="ep"><span class="arrow">&darr;</span> ${devLabel(c.to.device)}${jackText(c.to)}</span>
+            </span>
+            <span class="wire"></span>
+            <span class="badge">${badge}</span>
+          </div>`;
+      });
+      html += `</div></div>`;
+    }
+    $("patch").innerHTML = html;
+    // wire up manual toggles (live cables are locked / non-toggleable)
+    $("patch").querySelectorAll(".cable:not(.locked)").forEach(el => {
+      el.addEventListener("click", () => toggleCable(el.dataset.id));
+    });
+  }
+
+  function toggleCable(id){
+    if(AUTO.has(id)) return;                 // live cables are not manual
+    const cur = statusFor(id) === "connected";
+    try { localStorage.setItem(LS_PREFIX + id, cur ? "0" : "1"); } catch(e){}
+    renderBack();                            // re-tally this stage
+    renderTally();
+    renderFront();                           // dimming may have changed
+  }
+
+  /* ---------- legend (signal colours + status key) ---------- */
+  function renderLegend(){
+    const sigs = [...new Set(MODEL.connections.map(c => c.signal))];
+    let html = "";
+    sigs.forEach(sig => {
+      html += `<span class="lg"><span class="sw" style="background:${sigColor(sig)}"></span>${SIGNAL_LABELS[sig]||sig}</span>`;
+    });
+    html += `<span class="stat-key">
+        <span class="sk"><span class="ln live"></span>Live</span>
+        <span class="sk"><span class="ln connected"></span>Connected</span>
+        <span class="sk"><span class="ln off"></span>Pending</span>
+      </span>`;
+    $("legend").innerHTML = html;
+  }
+
+  /* ---------- overall tally ---------- */
+  function renderTally(){
+    const total = MODEL.connections.length;
+    let connected = 0, live = 0;
+    MODEL.connections.forEach(c => {
+      const st = statusFor(c.id);
+      if(st === "live"){ live++; connected++; }
+      else if(st === "connected"){ connected++; }
+    });
+    $("overall-tally").innerHTML =
+      `<b>${connected}</b>/${total} cables &middot; <span class="live">${live} live</span>`;
+  }
+
+  /* ---------- flip control ---------- */
+  let flipped = false;
+  function applyFlip(){
+    $("flip-stage").classList.toggle("flipped", flipped);
+    // The button names the face you'll flip TO (front shows -> PATCHBAY).
+    $("face-name").textContent = flipped ? "FACEPLATES" : "PATCHBAY";
+  }
+  $("flip-btn").addEventListener("click", () => { flipped = !flipped; applyFlip(); });
+
+  function renderAll(){
+    DEVByKey = {}; MODEL.devices.forEach(d => DEVByKey[d.key] = d);
+    renderLegend(); renderFront(); renderBack(); renderTally();
+  }
+
+  /* ---------- load the model ---------- */
+  fetch("/wiring.json").then(r => r.json()).then(data => {
+    MODEL = data;
+    AUTO = new Set(data.auto_connected || []);
+    renderAll();
+  }).catch(e => {
+    $("patch").innerHTML = '<div class="stage-block"><h3>could not load /wiring.json</h3></div>';
+  });
+</script>
+</body>
+</html>
+"""
+    )
+
+
+# The wiring pages, one per skin (same registry shape as SKINS).
+WIRING_PAGES: dict[str, str] = {name: _wiring_page(name) for name in ("hud", "console")}
+
+
 # The skin registry the server picks from. DEFAULT_SKIN re-exported from config so
 # there is ONE default-skin name across the codebase (config validates ORCH_SKIN
 # against config.SKINS; the values live here). Keep these keys == config.SKINS.
@@ -1898,4 +2427,4 @@ SKINS: dict[str, str] = {
     "console": _CONSOLE_PAGE,
 }
 
-__all__ = ["SKINS", "DEFAULT_SKIN"]
+__all__ = ["SKINS", "DEFAULT_SKIN", "WIRING_PAGES"]

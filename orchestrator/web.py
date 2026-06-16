@@ -24,7 +24,7 @@ import asyncio
 import json
 
 from .state import INTENT_KINDS, SessionControl
-from .web_skins import DEFAULT_SKIN, SKINS
+from .web_skins import DEFAULT_SKIN, SKINS, WIRING_PAGES
 
 try:
     from fastapi import FastAPI, Form, HTTPException, Request
@@ -68,6 +68,44 @@ def create_app(control: SessionControl, default_skin: str = DEFAULT_SKIN) -> "Fa
         """Serve a skin page. ``?skin=`` overrides the configured default; an
         unknown skin falls back to the default (never errors)."""
         return SKINS.get(skin or default_skin, SKINS[default_skin])
+
+    @app.get("/wiring", response_class=HTMLResponse)
+    async def wiring(skin: str | None = None) -> str:
+        """Serve the rack-wiring (patchbay) page for the active skin.
+
+        Honors ``?skin=`` and the configured default EXACTLY like ``/`` does (an
+        unknown skin falls back to the default, never errors). The page is a
+        self-contained themed layout from ``web_skins.WIRING_PAGES``; it fetches
+        its model from ``/wiring.json``.
+        """
+        chosen = skin or default_skin
+        return WIRING_PAGES.get(chosen, WIRING_PAGES[default_skin])
+
+    @app.get("/wiring.json")
+    async def wiring_json() -> JSONResponse:
+        """The structured wiring model: ``{devices, connections, auto_connected}``.
+
+        ``auto_connected`` is live-detected via ``web_wiring.detect_connected()``,
+        imported LAZILY here so web.py keeps its no-mido-at-import-load guarantee.
+        ``detect_connected`` is itself guarded (a missing/erroring ``mido`` yields
+        an empty set), but we ALSO wrap it so this endpoint never 500s on the
+        dependency-free demo — ``auto_connected`` just comes back empty.
+        """
+        from .web_wiring import CONNECTIONS, DEVICES
+
+        try:
+            from .web_wiring import detect_connected
+
+            auto = sorted(detect_connected())
+        except Exception:
+            auto = []
+        return JSONResponse(
+            {
+                "devices": DEVICES,
+                "connections": CONNECTIONS,
+                "auto_connected": auto,
+            }
+        )
 
     @app.get("/state.json")
     async def state_json() -> JSONResponse:
